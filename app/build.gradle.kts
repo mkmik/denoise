@@ -11,12 +11,27 @@ android {
         applicationId = "pub.mkm.denoise"
         minSdk = 37
         targetSdk = 37
-        versionCode = 1
-        versionName = "0.0.1"
+        // CI counts up, so Android can tell which build is newer.
+        val build = System.getenv("BUILD_NUMBER")?.toInt() ?: 1
+        versionCode = build
+        versionName = "0.0.$build"
         // Phones that run Android 17 are all 64-bit ARM.
         ndk { abiFilters += "arm64-v8a" }
         // Also in debug builds: libghostty-vt is many times slower without it.
         externalNativeBuild { cmake { arguments += "-DCMAKE_BUILD_TYPE=Release" } }
+    }
+    // Without CI's key (your own machine, PRs from forks), sign with the debug key.
+    val keystore = System.getenv("SIGNING_KEYSTORE")
+    if (keystore != null) {
+        signingConfigs.create("release") {
+            storeFile = file(keystore)
+            storePassword = System.getenv("SIGNING_PASSWORD")
+            keyAlias = "denoise"
+            keyPassword = storePassword
+        }
+    }
+    buildTypes {
+        release { signingConfig = signingConfigs.getByName(if (keystore != null) "release" else "debug") }
     }
     externalNativeBuild {
         cmake {
