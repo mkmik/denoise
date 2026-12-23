@@ -5,7 +5,7 @@ plugins {
 
 android {
     namespace = "pub.mkm.denoise"
-    compileSdk = 37
+    compileSdk { version = release(37) { minorApiLevel = 2 } }
     ndkVersion = "29.0.14206865"
     defaultConfig {
         applicationId = "pub.mkm.denoise"

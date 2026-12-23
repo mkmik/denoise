@@ -29,6 +29,8 @@ class Mac private constructor(private val ssh: SshClient) {
             val ssh = SshClient(SshClientConfig {
                 this.host = host
                 this.port = port
+                // By default cbssh hangs up when a command ends and nothing else is open.
+                autoDisconnectOnLastChannelClose = false
                 hostKeyVerifier = object : HostKeyVerifier {
                     override suspend fun verify(key: PublicKey) = key == trusted
                 }
