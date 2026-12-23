@@ -87,7 +87,7 @@ denoise asks the Mac every 15 seconds whether it is still there, and right away 
 - An older dennet may not know a resource, such as `extensions`. That list is then empty.
 - Objects with a `deletionTimestamp` are hidden, as dense does.
 - "Needs you" comes from `status.programStatus` on each Den.
-- Nothing is stored on the phone except the connection settings, the font size and the key. The last tree seen stays on screen while reconnecting, under a line that says it may be old.
+- Nothing is stored on the phone except the connection settings, the font size, the theme and the key. The last tree seen stays on screen while reconnecting, under a line that says it may be old.
 - New Spaces, tabs and Dens are made with the same requests that dense makes.
 
 ### Terminals, from den
@@ -116,6 +116,15 @@ denoise uses den's two attach modes:
 denoise attaches only while the tab is on screen, so a tab you leave gives its size back at once.
 
 **den tells its clients the size.** It sends `cols` and `rows` in its `event` frame, after the snapshot and on every change. A watch-only client can't know how wide to draw without it. A typing client needs it too, for when the Mac takes the size back. Dens that were started before den did this don't send it. For those, denoise asks the tty of den's program once, with `stty size`, and doesn't notice later changes.
+
+### Themes
+
+Settings, in the menu, has one choice: the theme. It counts at once, and also for terminals.
+
+- **Dark** (default): Material's dark colors, and libghostty's own colors in terminals.
+- **Acme**: the same terminal colors as dense on the Mac, from the ghostty theme file in mkmik's dotfiles. The rest of the app uses those too, with the pale blue of an Acme tag for menus and cards.
+
+den's snapshots leave out the default colors and the palette, so the phone doesn't have to look like the Mac. Colors that a program chooses itself, outside the 16 of the palette, are the same in both themes. A new theme is one more entry in `Theme.kt`.
 
 ### Panels and web pages
 
@@ -168,7 +177,7 @@ The phone's key opens a shell on your Mac. Whoever can use it can do anything yo
 
 **M3: other machines.** Built. Hosts, through `ssh -W` on the Mac. *Done when a Host's terminal opens on the phone.*
 
-**After that.** Built: new tabs and new Spaces, alerts, Extension panels, web tabs, copying text from a terminal.
+**After that.** Built: new tabs and new Spaces, alerts, Extension panels, web tabs, copying text from a terminal, themes.
 
 "Built" means that the code is there and tested without a phone. It becomes "Done" when it has worked on a real phone.
 

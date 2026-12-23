@@ -93,6 +93,14 @@ class Model(private val context: Context) {
     var alerts by mutableStateOf(prefs.getBoolean(ALERTS, false))
         private set
 
+    var theme by mutableStateOf(Theme.of(prefs.getString(THEME, null)))
+        private set
+
+    fun choose(theme: Theme) {
+        this.theme = theme
+        prefs.edit { putString(THEME, theme.name) }
+    }
+
     /** The letters' size while typing, in sp. */
     var font by mutableFloatStateOf(prefs.getFloat(FONT, 12f))
         private set
@@ -300,5 +308,6 @@ class Model(private val context: Context) {
         const val HOST_KEY = "hostkey "
         const val ALERTS = "alerts"
         const val FONT = "font"
+        const val THEME = "theme"
     }
 }

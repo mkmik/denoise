@@ -91,7 +91,7 @@ import kotlin.math.sqrt
 private data class Fit(val cols: Int, val rows: Int, val textSize: Float)
 
 /** A den's terminal, kept up to date while [follow] runs. */
-private class Screen : AutoCloseable {
+private class Screen(private val colors: TerminalColors?) : AutoCloseable {
     var vt by mutableStateOf<Vt?>(null)
         private set
 
@@ -178,7 +178,7 @@ private class Screen : AutoCloseable {
         // Android refuses to draw bitmaps over 100 MB, or wider than 16384 pixels.
         val most = minOf(sqrt(25e6f / (cols * rows)), 20_000f / cols).coerceAtLeast(2f)
         val textSize = minOf(fit?.textSize ?: READING_TEXT, most)
-        vt?.layout(cols, rows, textSize) ?: run { vt = Vt(cols, rows, textSize) }
+        vt?.layout(cols, rows, textSize) ?: run { vt = Vt(cols, rows, textSize, colors) }
     }
 
     /** The phone's own size changed while typing. */
@@ -229,7 +229,8 @@ private class Screen : AutoCloseable {
 fun TerminalTab(model: Model, on: Model.Link.On?, world: World, tab: Tab, active: Boolean, openUrl: (String) -> Unit) {
     val session = world.session(tab)
     val via = world.ssh(tab.ns)
-    val screen = remember { Screen() }
+    // The settings are on another screen, so the theme can't change while this one is there.
+    val screen = remember { Screen(model.theme.terminal) }
     DisposableEffect(screen) { onDispose { screen.close() } }
     var typing by rememberSaveable { mutableStateOf(false) }
     var note by remember { mutableStateOf("Opening…") }
@@ -366,7 +367,7 @@ private fun Picture(model: Model, screen: Screen, typing: Boolean, textSize: Flo
         withTransform({ translate(at.x, at.y); scale(s, s, Offset.Zero) }) {
             drawImage(vt.bitmap.asImageBitmap())
             if (vt.cursor >= 0) drawRect(
-                Color.White.copy(alpha = 0.5f),
+                Color(vt.cursorColor).copy(alpha = 0.5f),
                 Offset((vt.cursor % vt.cols * vt.cellW).toFloat(), (vt.cursor / vt.cols * vt.cellH).toFloat()),
                 Size(vt.cellW.toFloat(), vt.cellH.toFloat()),
             )

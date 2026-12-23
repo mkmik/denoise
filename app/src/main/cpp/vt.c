@@ -53,6 +53,24 @@ JNIEXPORT void JNICALL FN(reset)(JNIEnv *env, jclass cls, jlong h) {
     ghostty_terminal_reset(((Vt *)h)->term);
 }
 
+// Sets the default colors, as 0xRRGGBB: text, background, cursor, and the 16 ANSI colors.
+JNIEXPORT void JNICALL FN(setColors)(JNIEnv *env, jclass cls, jlong h, jintArray colors) {
+    (void)cls;
+    GhosttyTerminal term = ((Vt *)h)->term;
+    jint in[3 + 16];
+    GhosttyColorRgb c[3 + 16], palette[256];
+    if ((*env)->GetArrayLength(env, colors) != 3 + 16) return;
+    (*env)->GetIntArrayRegion(env, colors, 0, 3 + 16, in);
+    for (int i = 0; i < 3 + 16; i++) c[i] = (GhosttyColorRgb){(uint8_t)(in[i] >> 16), (uint8_t)(in[i] >> 8), (uint8_t)in[i]};
+    ghostty_terminal_set(term, GHOSTTY_TERMINAL_OPT_COLOR_FOREGROUND, &c[0]);
+    ghostty_terminal_set(term, GHOSTTY_TERMINAL_OPT_COLOR_BACKGROUND, &c[1]);
+    ghostty_terminal_set(term, GHOSTTY_TERMINAL_OPT_COLOR_CURSOR, &c[2]);
+    // The other 240 stay as they are.
+    if (ghostty_terminal_get(term, GHOSTTY_TERMINAL_DATA_COLOR_PALETTE_DEFAULT, palette) != GHOSTTY_SUCCESS) return;
+    for (int i = 0; i < 16; i++) palette[i] = c[3 + i];
+    ghostty_terminal_set(term, GHOSTTY_TERMINAL_OPT_COLOR_PALETTE, palette);
+}
+
 JNIEXPORT jboolean JNICALL FN(resize)(JNIEnv *env, jclass cls, jlong h, jint cols, jint rows, jint w, jint hpx) {
     (void)env, (void)cls;
     Vt *vt = (Vt *)h;

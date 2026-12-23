@@ -16,7 +16,7 @@ fun linkAt(text: String, at: Int): String? = LINK.findAll(text).firstOrNull { at
  * One terminal: libghostty-vt keeps the screen, and [draw] paints the rows that changed into
  * [bitmap]. Not thread safe; everything runs on the main thread.
  */
-class Vt(cols: Int, rows: Int, textSize: Float) : AutoCloseable {
+class Vt(cols: Int, rows: Int, textSize: Float, colors: TerminalColors?) : AutoCloseable {
     private val paint = paint(textSize)
 
     var cols = 0
@@ -38,6 +38,8 @@ class Vt(cols: Int, rows: Int, textSize: Float) : AutoCloseable {
     private var dirty = BooleanArray(0)
     private var redraw = true
 
+    val cursorColor = 0xff000000.toInt() or (colors?.cursor ?: 0xffffff)
+
     /** The cursor's cell, counted from the top left, or -1. */
     var cursor = -1
         private set
@@ -45,6 +47,7 @@ class Vt(cols: Int, rows: Int, textSize: Float) : AutoCloseable {
     private var handle = create(cols, rows).also { check(it != 0L) { "libghostty-vt: no memory" } }
 
     init {
+        if (colors != null) setColors(handle, colors.toArray())
         layout(cols, rows, textSize)
     }
 
@@ -210,6 +213,7 @@ class Vt(cols: Int, rows: Int, textSize: Float) : AutoCloseable {
         @JvmStatic private external fun create(cols: Int, rows: Int): Long
         @JvmStatic private external fun free(h: Long)
         @JvmStatic private external fun reset(h: Long)
+        @JvmStatic private external fun setColors(h: Long, colors: IntArray)
         @JvmStatic private external fun resize(h: Long, cols: Int, rows: Int, cellW: Int, cellH: Int): Boolean
         @JvmStatic private external fun write(h: Long, data: ByteArray, off: Int)
         @JvmStatic private external fun render(h: Long, cells: IntArray, dirty: BooleanArray, all: Boolean): Int
