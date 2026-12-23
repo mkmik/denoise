@@ -1,0 +1,89 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  apk:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+        with:
+          distribution: temurin
+          java-version: '21'
+
+      # The Zig version ghostty needs; the same as den's.
+      - uses: mlugg/setup-zig@d1434d08867e3ee9daa34448df10607b98908d29 # v2.2.1
+        with:
+          version: 0.17.0
+
+      - uses: gradle/actions/setup-gradle@e8fca55a592a1b6a1217db26eec54c8faaf5aceb # v6.5.0
+        with:
+          gradle-version: '9.9.4'
+
+      # ghostty's build looks for the NDK here. Gradle installs it, and the
+      # rest of the SDK, when it is missing.
+      - name: Install the Android NDK
+        run: |
+          yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "ndk;29.0.14206865" "cmake;4.1.2" "platforms;android-37.2" "build-tools;37.0.0" > /dev/null
+          echo "ANDROID_NDK_HOME=$ANDROID_HOME/ndk/29.0.14206865" >> "$GITHUB_ENV"
+
+      - name: Test, and build the APK
+        env:
+          BUILD_NUMBER: ${{ github.run_number }}
+          KEYSTORE_BASE64: ${{ secrets.SIGNING_KEYSTORE_BASE64 }}
+          SIGNING_PASSWORD: ${{ secrets.SIGNING_PASSWORD }}
+        run: |
+          # PRs from forks don't get the secrets.
+          if [ -n "$KEYSTORE_BASE64" ]; then
+            export SIGNING_KEYSTORE="$RUNNER_TEMP/release.p12"
+            printf %s "$KEYSTORE_BASE64" | base64 -d > "$SIGNING_KEYSTORE"
+          fi
+          unset KEYSTORE_BASE64
+          gradle --no-daemon testDebugUnitTest assembleRelease
+
+      # Phones refuse an update signed with another key, so never publish one.
+      - name: Check who signed the APK
+        if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
+        run: |
+          "$ANDROID_HOME/build-tools/37.0.0/apksigner" verify --print-certs app/build/outputs/apk/release/app-release.apk | tee "$RUNNER_TEMP/certs"
+          grep -q 9930820c47924aab67dda4f19970e6b6a487473649b6e7bf166636d68caea0e1 "$RUNNER_TEMP/certs"
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: denoise-apk
+          path: app/build/outputs/apk/release/app-release.apk
+
+  release:
+    if: github.event_name == 'push'
+    needs: apk
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      actions: read
+      contents: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+      VERSION: 0.0.${{ github.run_number }}
+    steps:
+      - name: Publish the APK as a GitHub Release
+        run: |
+          gh run download "$GITHUB_RUN_ID" --name denoise-apk
+          mv app-release.apk "denoise-$VERSION.apk"
+          gh release create "v$VERSION" "denoise-$VERSION.apk" --target "$GITHUB_SHA" --title "$VERSION" --generate-notes
