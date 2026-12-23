@@ -11,6 +11,7 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.io.EOFException
 import java.io.IOException
+import java.time.ZoneId
 
 class ProtocolTest {
     /** The frame den's own "frame round trip" test builds: output, offset 7, "hi". */
@@ -185,5 +186,33 @@ class ProtocolTest {
         assertEquals(2, p.children(root).size)
         say("""{"deleteSurface":{"surfaceId":"s"}}""")
         assertFalse(p.ready)
+    }
+
+    @Test
+    fun choices() {
+        val p = Panel("s")
+        p.handle("""{"createSurface":{"surfaceId":"s","dataModel":{"one":["a"],"name":"B"},"components":[
+            {"id":"one","component":"ChoicePicker","value":{"@path":"/one"},"options":[{"label":"A","value":"a"},{"label":{"@path":"/name"},"value":"b"}]},
+            {"id":"many","component":"ChoicePicker","variant":"multipleSelection","value":{"@path":"/many"},"options":[]}]}}""")
+        val one = Panel.Part("one")
+        val many = Panel.Part("many")
+        assertEquals(listOf("A" to "a", "B" to "b"), p.items(one, "options", "label", "value"))
+        assertTrue(p.pick(one, "b"))
+        assertEquals(listOf("b"), p.picked(one))
+        for ((tap, want) in listOf("a" to listOf("a"), "b" to listOf("a", "b"), "a" to listOf("b"))) {
+            p.pick(many, tap)
+            assertEquals(want, p.picked(many))
+        }
+    }
+
+    @Test
+    fun datesAndTimes() {
+        val zone = ZoneId.of("Europe/Rome")
+        for (value in listOf("2024-12-15T14:30:00Z", "2024-12-15", "08:30:00")) {
+            val at = Panel.time(value, zone)!!
+            assertEquals(value, Panel.time(at, zone, date = '-' in value, time = ':' in value))
+        }
+        assertEquals("on the phone's clock", 15, Panel.time("2024-12-15T14:30:00Z", zone)!!.hour)
+        for (bad in listOf("", "soon")) assertNull(Panel.time(bad, zone))
     }
 }

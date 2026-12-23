@@ -1,7 +1,10 @@
 package pub.mkm.denoise
 
+import android.app.DatePickerDialog
+import android.app.TimePickerDialog
 import android.content.ClipData
 import android.content.ClipboardManager
+import android.text.format.DateFormat
 import android.util.Log
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -14,15 +17,21 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.toggleable
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.Checkbox
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.PrimaryScrollableTabRow
+import androidx.compose.material3.Slider
+import androidx.compose.material3.Tab as TabButton
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -40,6 +49,9 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.input.PasswordVisualTransformation
+import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.channels.Channel
@@ -50,6 +62,11 @@ import org.json.JSONArray
 import org.json.JSONObject
 import java.io.ByteArrayOutputStream
 import java.io.IOException
+import java.time.LocalDate
+import java.time.LocalDateTime
+import java.time.ZoneId
+import java.time.format.DateTimeFormatter
+import java.time.format.FormatStyle
 
 /** An Extension's panel on screen, kept up to date while [follow] runs. */
 private class PanelState(private val surface: String, val act: (Panel.Click) -> Unit) {
@@ -152,13 +169,30 @@ private val SYMBOLS = mapOf(
     "arrow.up" to "↑", "arrow.down" to "↓", "arrow.left" to "←", "arrow.right" to "→", "play" to "▶", "play.fill" to "▶", "stop" to "■", "stop.fill" to "■",
 )
 
+/** A2UI's icons as characters, which every phone has. The others show their name. */
+private val ICONS = mapOf(
+    "accountCircle" to "👤", "add" to "+", "arrowBack" to "←", "arrowForward" to "→", "attachFile" to "📎", "calendarToday" to "📅", "call" to "📞",
+    "camera" to "📷", "check" to "✓", "close" to "✕", "delete" to "🗑", "download" to "⤓", "edit" to "✎", "error" to "❗", "event" to "📅",
+    "fastForward" to "⏩", "favorite" to "♥", "favoriteOff" to "♡", "folder" to "📁", "help" to "?", "home" to "🏠", "info" to "ℹ", "locationOn" to "📍",
+    "lock" to "🔒", "lockOpen" to "🔓", "mail" to "✉", "menu" to "☰", "moreHoriz" to "…", "moreVert" to "⋮", "notifications" to "🔔", "notificationsOff" to "🔕",
+    "pause" to "⏸", "payment" to "💳", "person" to "👤", "phone" to "📞", "photo" to "🖼", "play" to "▶", "print" to "🖨", "refresh" to "↻", "rewind" to "⏪",
+    "search" to "🔍", "settings" to "⚙", "shoppingCart" to "🛒", "skipNext" to "⏭", "skipPrevious" to "⏮", "star" to "★", "starOff" to "☆", "stop" to "■",
+    "upload" to "⤒", "visibility" to "👁", "volumeDown" to "🔉", "volumeMute" to "🔇", "volumeOff" to "🔇", "volumeUp" to "🔊", "warning" to "⚠",
+)
+
+@Composable
+private fun Label(text: String) {
+    if (text.isNotEmpty()) Text(text, style = MaterialTheme.typography.labelLarge)
+}
+
 /**
  * Draws one component and what is in it. [version] is only there so that Compose sees that
  * something changed. [onClick], from a Modal around it, replaces its own action.
  *
- * ponytail: only the components that panels use so far. The rest say so on screen.
+ * ponytail: pictures, sound and video are a button that opens them, because a player is a lot
+ * of code that no panel needs yet. What A2UI adds later says so on screen.
  */
-@OptIn(ExperimentalLayoutApi::class)
+@OptIn(ExperimentalLayoutApi::class, ExperimentalMaterial3Api::class)
 @Composable
 private fun Component(ui: PanelState, version: Int, part: Panel.Part, world: World, ns: String, depth: Int = 0, onClick: (() -> Unit)? = null) {
     // A component may, by mistake, contain itself.
@@ -195,12 +229,18 @@ private fun Component(ui: PanelState, version: Int, part: Panel.Part, world: Wor
                 Text(SYMBOLS[panel.text(part, "icon")] ?: help.substringBefore(':').take(24), color = tone(panel.text(part, "kind")), style = MaterialTheme.typography.titleMedium)
             }
         }
-        "TextField" -> if (panel.text(part, "variant") == "obscured") Text("denoise can't show password fields yet") else OutlinedTextField(
+        "TextField" -> OutlinedTextField(
             panel.text(part, "value"), { if (panel.enter(part, "value", it)) ui.version++ },
             Modifier.fillMaxWidth(), enabled,
             label = panel.text(part, "label").ifEmpty { null }?.let { { Text(it) } },
             placeholder = { Text(panel.text(part, "placeholder")) },
             singleLine = panel.text(part, "variant") != "longText",
+            visualTransformation = if (panel.text(part, "variant") == "obscured") PasswordVisualTransformation() else VisualTransformation.None,
+            keyboardOptions = when (panel.text(part, "variant")) {
+                "obscured" -> KeyboardOptions(keyboardType = KeyboardType.Password)
+                "number" -> KeyboardOptions(keyboardType = KeyboardType.Decimal)
+                else -> KeyboardOptions.Default
+            },
         )
         "CheckBox" -> Row(
             Modifier.toggleable(panel.flag(part, "value"), enabled, Role.Checkbox) { if (panel.enter(part, "value", it)) ui.version++ }.padding(vertical = 8.dp),
@@ -208,6 +248,71 @@ private fun Component(ui: PanelState, version: Int, part: Panel.Part, world: Wor
         ) {
             Checkbox(panel.flag(part, "value"), null, enabled = enabled)
             Text(panel.text(part, "label"))
+        }
+        "ChoicePicker" -> Column {
+            Label(panel.text(part, "label"))
+            val picked = panel.picked(part)
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                for ((label, value) in panel.items(part, "options", "label", "value"))
+                    FilterChip(value in picked, { if (panel.pick(part, value)) ui.version++ }, { Text(label) }, enabled = enabled)
+            }
+        }
+        "Slider" -> Column {
+            fun number(name: String) = (panel.value(part, name) as? Number)?.toFloat() ?: 0f
+            val label = panel.text(part, "label")
+            Label("$label ${panel.text(part, "value")}".trim())
+            val min = number("min")
+            // Compose counts the stops between the ends, and draws each of them.
+            Slider(
+                number("value"), { if (panel.enter(part, "value", it.toDouble())) ui.version++ },
+                Modifier.semantics { contentDescription = label }, enabled,
+                valueRange = min..maxOf(min, number("max")), steps = (number("steps").toInt() - 1).takeIf { it in 1..200 } ?: 0,
+            )
+        }
+        "DateTimeInput" -> {
+            val context = LocalContext.current
+            val zone = ZoneId.systemDefault()
+            val time = panel.flag(part, "enableTime")
+            val date = panel.flag(part, "enableDate") || !time
+            val value = panel.text(part, "value")
+            val at = Panel.time(value, zone)
+            val enter = { new: LocalDateTime -> if (panel.enter(part, "value", Panel.time(new, zone, date, time))) ui.version++ }
+            val askTime = { day: LocalDateTime ->
+                TimePickerDialog(context, { _, h, m -> enter(day.withHour(h).withMinute(m).withSecond(0).withNano(0)) }, day.hour, day.minute, DateFormat.is24HourFormat(context)).show()
+            }
+            Column {
+                Label(panel.text(part, "label"))
+                OutlinedButton({
+                    val from = at ?: LocalDateTime.now(zone)
+                    if (date) DatePickerDialog(context, { _, y, m, d ->
+                        val day = LocalDate.of(y, m + 1, d).atTime(from.toLocalTime())
+                        if (time) askTime(day) else enter(day)
+                    }, from.year, from.monthValue - 1, from.dayOfMonth).show()
+                    else askTime(from)
+                }, enabled = enabled) {
+                    Text(when {
+                        at == null -> value.ifEmpty { "Choose…" }
+                        date && time -> at.format(DateTimeFormatter.ofLocalizedDateTime(FormatStyle.MEDIUM, FormatStyle.SHORT))
+                        date -> at.format(DateTimeFormatter.ofLocalizedDate(FormatStyle.MEDIUM))
+                        else -> at.format(DateTimeFormatter.ofLocalizedTime(FormatStyle.SHORT))
+                    })
+                }
+            }
+        }
+        "Tabs" -> {
+            val tabs = panel.items(part, "tabs", "title", "child")
+            var chosen by remember { mutableIntStateOf(0) }
+            val now = chosen.coerceIn(0, maxOf(0, tabs.size - 1))
+            if (tabs.isNotEmpty()) Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                PrimaryScrollableTabRow(now, edgePadding = 0.dp) {
+                    tabs.forEachIndexed { i, (title, _) -> TabButton(i == now, { chosen = i }, text = { Text(title) }) }
+                }
+                draw(Panel.Part(tabs[now].second, part.scope))
+            }
+        }
+        "Icon" -> panel.text(part, "name").let { name -> Text(ICONS[name] ?: name, Modifier.semantics { contentDescription = name }) }
+        "Image", "Video", "AudioPlayer" -> TextButton({ ui.act(Panel.Click(null, "openUrl", JSONObject().put("url", panel.text(part, "url")))) }) {
+            Text((if (kind == "Image") "🖼 " else "▶ ") + panel.text(part, "description").ifEmpty { if (kind == "Image") "Picture" else if (kind == "Video") "Video" else "Sound" })
         }
         "Modal" -> {
             var open by remember { mutableStateOf(false) }

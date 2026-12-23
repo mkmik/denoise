@@ -166,6 +166,30 @@ JNIEXPORT jbyteArray JNICALL FN(link)(JNIEnv *env, jclass cls, jlong h, jint x, 
     return bytes(env, uri, n);
 }
 
+// The text in the viewport as UTF-8, without the line breaks that are only
+// there because a line didn't fit. NULL when it can't be had.
+JNIEXPORT jbyteArray JNICALL FN(copy)(JNIEnv *env, jclass cls, jlong h) {
+    (void)cls;
+    Vt *vt = (Vt *)h;
+    GhosttySelection all = {0};
+    GhosttyFormatter f;
+    if (!ref_at(vt, 0, 0, &all.start) || !ref_at(vt, vt->cols - 1, vt->lines - 1, &all.end) ||
+        ghostty_formatter_terminal_new(NULL, &f, vt->term) != GHOSTTY_SUCCESS)
+        return NULL;
+    bool unwrap = true;
+    uint8_t *text = NULL;
+    size_t n = 0;
+    jbyteArray out = NULL;
+    if (ghostty_formatter_set(f, GHOSTTY_FORMATTER_OPT_UNWRAP, &unwrap) == GHOSTTY_SUCCESS &&
+        ghostty_formatter_set(f, GHOSTTY_FORMATTER_OPT_SELECTION, &all) == GHOSTTY_SUCCESS &&
+        ghostty_formatter_format_alloc(f, NULL, &text, &n) == GHOSTTY_SUCCESS) {
+        out = bytes(env, text, n);
+        ghostty_free(NULL, text, n);
+    }
+    ghostty_formatter_free(f);
+    return out;
+}
+
 static bool mode(Vt *vt, GhosttyMode m) {
     GhosttyTerminalModeConfig c = {.mode = m};
     return ghostty_terminal_get(vt->term, GHOSTTY_TERMINAL_DATA_MODE, &c) == GHOSTTY_SUCCESS && c.value;

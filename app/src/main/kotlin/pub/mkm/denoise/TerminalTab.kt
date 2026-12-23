@@ -1,5 +1,6 @@
 package pub.mkm.denoise
 
+import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
 import android.text.InputType
@@ -29,6 +30,9 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.text.selection.SelectionContainer
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.MaterialTheme
@@ -60,8 +64,10 @@ import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.onLongClick
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -286,6 +292,7 @@ private fun Picture(model: Model, screen: Screen, typing: Boolean, textSize: Flo
     var pan by remember { mutableStateOf(Offset(0f, Float.NEGATIVE_INFINITY)) }
     var finger by remember { mutableStateOf(Offset.Zero) }
     var spoken by remember { mutableStateOf("") }
+    var copying by remember { mutableStateOf<String?>(null) }
     val scale: () -> Float = {
         val whole = size.width / vt.bitmap.width
         if (typing) minOf(textSize / vt.textSize, whole) else whole * zoom
@@ -324,12 +331,16 @@ private fun Picture(model: Model, screen: Screen, typing: Boolean, textSize: Flo
             delay(2_000)
         }
     }
+    copying?.let { CopyDialog(it) { copying = null } }
     Canvas(
         Modifier.fillMaxSize().clipToBounds()
             .onSizeChanged { size = Size(it.width.toFloat(), it.height.toFloat()) }
-            .semantics { contentDescription = "Terminal. $spoken" }
+            .semantics {
+                contentDescription = "Terminal. $spoken"
+                onLongClick("Select text") { copying = vt.copy(); true }
+            }
             .pointerInput(vt, typing, textSize) {
-                detectTapGestures(onPress = { finger = it }) { at ->
+                detectTapGestures(onLongPress = { copying = vt.copy() }, onPress = { finger = it }) { at ->
                     val (x, y) = cellAt(at)
                     vt.link(x, y)?.let(openUrl) ?: onTap()
                 }
@@ -361,6 +372,27 @@ private fun Picture(model: Model, screen: Screen, typing: Boolean, textSize: Flo
             )
         }
     }
+}
+
+/** The terminal's text, held still, for Android's own way to select and copy. */
+@Composable
+private fun CopyDialog(text: String, onDone: () -> Unit) {
+    val context = LocalContext.current
+    AlertDialog(
+        onDone,
+        confirmButton = {
+            TextButton({
+                context.getSystemService(ClipboardManager::class.java).setPrimaryClip(ClipData.newPlainText("terminal", text))
+                onDone()
+            }, enabled = text.isNotEmpty()) { Text("Copy all") }
+        },
+        dismissButton = { TextButton(onDone) { Text("Close") } },
+        text = {
+            SelectionContainer(Modifier.verticalScroll(rememberScrollState())) {
+                Text(text.ifEmpty { "Nothing on the screen" }, fontFamily = FontFamily.Monospace, style = MaterialTheme.typography.bodySmall)
+            }
+        },
+    )
 }
 
 private val TIGHT = PaddingValues(horizontal = 12.dp)

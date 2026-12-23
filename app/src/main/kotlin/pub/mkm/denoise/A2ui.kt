@@ -3,6 +3,12 @@ package pub.mkm.denoise
 import org.json.JSONArray
 import org.json.JSONObject
 import java.time.Instant
+import java.time.LocalDate
+import java.time.LocalDateTime
+import java.time.LocalTime
+import java.time.OffsetDateTime
+import java.time.ZoneId
+import java.time.format.DateTimeFormatter
 import java.util.UUID
 
 /**
@@ -74,6 +80,23 @@ class Panel(private val surface: String) {
         else -> emptyList()
     }.filter { it.id in components }
 
+    /** The list in the property [name], such as a picker's options, as pairs of a text and [id]. */
+    fun items(part: Part, name: String, text: String, id: String): List<Pair<String, String>> =
+        (value(part, name) as? JSONArray).objects().map { string(resolve(it.opt(text), part.scope)) to it.optString(id) }
+
+    /** What is picked in a ChoicePicker. */
+    fun picked(part: Part): List<String> = (value(part, "value") as? JSONArray).strings()
+
+    /** Taps [option] in a ChoicePicker: picks it, or in one that takes several, drops it again. */
+    fun pick(part: Part, option: String): Boolean {
+        val now = picked(part)
+        return enter(part, "value", JSONArray(when {
+            text(part, "variant") != "multipleSelection" -> listOf(option)
+            option in now -> now - option
+            else -> now + option
+        }))
+    }
+
     /** Changes the data behind the property [name], as an input does. Returns false if there is none. */
     fun enter(part: Part, name: String, value: Any): Boolean {
         val path = (components[part.id]?.opt(name) as? JSONObject)?.optString("@path").orEmpty().ifEmpty { return false }
@@ -142,6 +165,21 @@ class Panel(private val surface: String) {
         val ROOT = Part("root")
         private val HOLE = Regex("\\$\\{([^}]*)\\}")
         private val CATALOGS = listOf("https://dense.mkm.pub/a2ui/v1/catalog.json", "https://a2ui.org/specification/v1_0/catalogs/basic/catalog.json")
+
+        /** The date and time in a DateTimeInput, which may have only one of them, here on the phone. */
+        fun time(value: String, zone: ZoneId): LocalDateTime? = listOf<(String) -> LocalDateTime>(
+            { OffsetDateTime.parse(it).atZoneSameInstant(zone).toLocalDateTime() },
+            LocalDateTime::parse,
+            { LocalDate.parse(it).atStartOfDay() },
+            { LocalTime.parse(it).atDate(LocalDate.now(zone)) },
+        ).firstNotNullOfOrNull { parse -> runCatching { parse(value) }.getOrNull() }
+
+        /** The other way round, as dense writes them: with both, in UTC. */
+        fun time(at: LocalDateTime, zone: ZoneId, date: Boolean, time: Boolean): String = when {
+            date && time -> at.atZone(zone).toInstant().toString()
+            time -> at.format(DateTimeFormatter.ofPattern("HH:mm:ss"))
+            else -> at.toLocalDate().toString()
+        }
 
         fun string(value: Any?): String = when (value) {
             null, JSONObject.NULL -> ""

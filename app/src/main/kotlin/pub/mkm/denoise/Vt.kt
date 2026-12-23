@@ -139,6 +139,9 @@ class Vt(cols: Int, rows: Int, textSize: Float) : AutoCloseable {
         String(CharArray(cols) { x -> cells[(y * cols + x) * 4].let { if (it in 33..0xffff) it.toChar() else ' ' } }).trimEnd()
     }.trim()
 
+    /** What is on the screen, for copying: a line that didn't fit is one line again. */
+    fun copy(): String = (if (handle == 0L) null else copy(handle))?.let { String(it) }.orEmpty()
+
     /** The link at a cell: one the program set, or an address in the text. */
     fun link(x: Int, y: Int): String? {
         if (handle == 0L || x !in 0 until cols || y !in 0 until rows) return null
@@ -212,6 +215,7 @@ class Vt(cols: Int, rows: Int, textSize: Float) : AutoCloseable {
         @JvmStatic private external fun render(h: Long, cells: IntArray, dirty: BooleanArray, all: Boolean): Int
         @JvmStatic private external fun grapheme(h: Long, x: Int, y: Int): IntArray
         @JvmStatic private external fun link(h: Long, x: Int, y: Int): ByteArray
+        @JvmStatic private external fun copy(h: Long): ByteArray?
         @JvmStatic private external fun atBottom(h: Long): Boolean
         @JvmStatic private external fun toBottom(h: Long)
         @JvmStatic private external fun key(h: Long, key: Int, mods: Int, char: Int): ByteArray

@@ -48,7 +48,7 @@ Coding agents run for a long time in dense. They stop when they need an answer, 
 
 **A Space.** Tapping one shows its tabs. Swiping moves between them. The menu makes a new terminal, a new web tab, or a Space inside this one. What dense shows in boxes beside the tree, such as dowt's panel, comes after the tabs.
 
-**A terminal.** It opens for reading: pinch to zoom, drag to move and to scroll back. "Type here" makes it fit the phone. Above the keyboard is a row with the keys a phone lacks: Esc, Tab, Ctrl, arrows, and a few more. A text box lets you write or dictate a longer message before sending it, because typing directly into a terminal works badly with autocorrect. Tapping the terminal types straight into it. While typing, pinching changes the font size.
+**A terminal.** It opens for reading: pinch to zoom, drag to move and to scroll back. "Type here" makes it fit the phone. Above the keyboard is a row with the keys a phone lacks: Esc, Tab, Ctrl, arrows, and a few more. A text box lets you write or dictate a longer message before sending it, because typing directly into a terminal works badly with autocorrect. Tapping the terminal types straight into it. While typing, pinching changes the font size. Holding a finger on a terminal shows its text in a box, where you select and copy it as in other apps. The box has what is on the screen, so scroll there first.
 
 **Alerts.** They are off until you turn them on in the menu. Then denoise stays connected while it is closed, and shows a notification when something new needs you. Tapping it opens the tab.
 
@@ -119,7 +119,7 @@ denoise attaches only while the tab is on screen, so a tab you leave gives its s
 
 ### Panels and web pages
 
-- **Panels** are drawn by an Extension, such as dowt. denoise connects to the Extension's socket and speaks the same A2UI messages as dense. It knows the components that today's panels use, and says so where it meets another. Commands that only make sense in dense's window don't work.
+- **Panels** are drawn by an Extension, such as dowt. denoise connects to the Extension's socket and speaks the same A2UI messages as dense. It knows all components of A2UI's basic catalog and dense's own, and says so where it meets another. Pictures, sound and video are a button that opens them. Commands that only make sense in dense's window don't work.
 - **Web tabs** open in Android's own web view. A public page loads straight from the phone. A page on the Mac's `localhost`, or a file there, is fetched through SSH. That only works for reading: forms and WebSockets don't work, because Android doesn't let an app see what a page sends. Opening a port on the phone would solve it, but any other app on the phone could use that port too.
 
 ### Alerts
@@ -168,11 +168,11 @@ The phone's key opens a shell on your Mac. Whoever can use it can do anything yo
 
 **M3: other machines.** Built. Hosts, through `ssh -W` on the Mac. *Done when a Host's terminal opens on the phone.*
 
-**After that.** Built: new tabs and new Spaces, alerts, Extension panels, web tabs.
+**After that.** Built: new tabs and new Spaces, alerts, Extension panels, web tabs, copying text from a terminal.
 
 "Built" means that the code is there and tested without a phone. It becomes "Done" when it has worked on a real phone.
 
-**Later, if needed:** selecting and copying text in a terminal, more A2UI components, forms and WebSockets in web tabs from the Mac.
+**Later, if needed:** forms and WebSockets in web tabs from the Mac. See "Panels and web pages" for what is in the way.
 
 ## How we know it works
 
