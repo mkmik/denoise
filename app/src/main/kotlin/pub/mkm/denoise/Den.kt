@@ -10,6 +10,10 @@ object Den {
     const val ATTACH = 1
     const val SNAPSHOT = 2
     const val OUTPUT = 3
+    const val INPUT = 4
+    const val RESIZE = 5
+    const val DETACH = 8
+    const val EVENT = 9
 
     /** Snapshot and output payloads start with a u64 offset; the terminal's bytes follow. */
     const val OFFSET_LEN = 8
@@ -19,14 +23,19 @@ object Den {
 
     class Frame(val type: Int, val payload: ByteArray)
 
+    fun frame(type: Int, payload: ByteArray = ByteArray(0)): ByteArray =
+        ByteBuffer.allocate(4 + 1 + payload.size).order(ByteOrder.LITTLE_ENDIAN)
+            .putInt(1 + payload.size).put(type.toByte()).put(payload).array()
+
+    /** The payload of [RESIZE]. */
+    fun size(cols: Int, rows: Int): ByteArray = ByteBuffer.allocate(4).order(ByteOrder.LITTLE_ENDIAN)
+        .putShort(cols.toShort()).putShort(rows.toShort()).array()
+
     /**
-     * Attach without the read-write flag: we can't type, and our size doesn't count, so the
-     * terminal on the Mac stays as it is.
+     * Unless [typing], we can't type, and our size doesn't count, so the terminal on the Mac
+     * stays as it is.
      */
-    fun watch(cols: Int, rows: Int): ByteArray = ByteBuffer.allocate(4 + 1 + 5).order(ByteOrder.LITTLE_ENDIAN)
-        .putInt(1 + 5).put(ATTACH.toByte())
-        .putShort(cols.toShort()).putShort(rows.toShort()).put(0)
-        .array()
+    fun attach(cols: Int, rows: Int, typing: Boolean) = frame(ATTACH, size(cols, rows) + (if (typing) 1 else 0).toByte())
 
     /** Cuts a byte stream, which arrives in chunks of any size, into frames. */
     class Reader(private val nextChunk: suspend () -> ByteArray?) {

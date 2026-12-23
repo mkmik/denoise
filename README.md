@@ -7,8 +7,15 @@ It talks to the same [dennet](https://github.com/mkmik/dennet) and
 [den](https://github.com/mkmik/den) that dense does. Nothing else has to run
 on your machine.
 
-The plan is in [docs/PRD.md](docs/PRD.md). So far there is only M0: a bare
-screen that connects, lists your Spaces and shows one terminal, read-only.
+- The first screen has your Spaces, with what needs you at the top.
+- Terminals open for reading and keep their size on the Mac. "Type here" makes
+  them fit the phone.
+- It also shows web tabs and Extension panels, and makes new tabs and Spaces.
+- It reaches the Hosts that your Mac's dennet knows.
+- If you turn on alerts, it tells you when a program needs an answer, also
+  while it is closed.
+
+How it works, and why, is in [docs/PRD.md](docs/PRD.md).
 
 ## Try it
 
@@ -26,12 +33,24 @@ It needs Android 17 or later, and a Mac with Remote Login (sshd) on.
    for f in /etc/ssh/ssh_host_*_key.pub; do ssh-keygen -lf $f; done
    ```
 
-5. Tap a terminal. Pinch to zoom. The line at the top shows how long things
-   took.
+5. Tap a Space, then swipe between its tabs. In a terminal, pinch to zoom and
+   drag to scroll back.
 
-The host must be reached over Tailscale (or another VPN) or the internet.
-Android 17 blocks direct connections to your own Wi-Fi network, and denoise
-does not ask for that permission yet.
+Tailscale (or another VPN) and the internet work as they are. To connect
+directly over your own Wi-Fi network, Android 17 wants your permission.
+denoise offers to ask for it when it can't reach the Mac.
+
+## Alerts
+
+"Alert me when a Space needs me" in the menu keeps denoise connected while it
+is closed. This uses some battery, and Android shows a permanent notification
+for it.
+
+The SSH key only works for a minute after you unlock it. So if the connection
+drops while the phone is locked, denoise can't connect again by itself. It
+shows a notification, and connects when you open it.
+
+## Updates
 
 Every push to `main` publishes a release. All releases are signed with the same
 key, so a new one installs over the old one and keeps your settings and SSH key.

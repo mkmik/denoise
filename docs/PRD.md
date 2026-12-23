@@ -26,31 +26,31 @@ Coding agents run for a long time in dense. They stop when they need an answer, 
 ## Goals
 
 1. See all Spaces on the phone, with the same tree, order, badges and state dots as dense.
-2. See quickly which Spaces need you.
+2. See quickly which Spaces need you, and get a notification about it if you want one.
 3. Open a terminal tab, read it, scroll back, and type into it.
 4. Reach the Spaces of other machines that your Mac's dennet knows as Hosts.
 5. Install nothing new on the Mac. It needs only sshd, dennet and den.
 6. Survive bad networks: when the phone changes network or wakes up, denoise reconnects by itself and nothing is lost.
 
-## Not in version 1
+## What it does not do
 
 - **A web client.** It would need an HTTP server on the Mac, with its own login. SSH already solves both.
 - **iPhone and tablets.** Nothing here prevents them, but they are not designed for.
-- **Extension panels** (dowt and others) and **web tabs**. They are listed, but denoise says it can't show them yet. dowt's badges do show, because they are stored on the Space.
 - **Tabs side by side.** Glued tabs show as separate tabs.
-- **Editing the tree**: moving, renaming, archiving or deleting Spaces.
-- **Notifications while the app is closed.** See Open questions.
+- **Editing the tree**: moving, renaming, archiving or deleting Spaces. You can only add to it.
 - **Play Store release.** It is installed as an APK.
 
 ## How you use it
 
 **First start.** You enter the SSH address of your Mac (`user@host`, its Tailscale name). denoise makes an SSH key on the phone and shows the public half, to add to `~/.ssh/authorized_keys` on the Mac. On first connection it shows the Mac's host key fingerprint, and you accept it. If that key ever changes, denoise refuses to connect and says why.
 
-**Spaces.** The first screen is the Space tree. Each row has the title, subtitle, badges and state dot. A "Needs you" section at the top lists the Spaces with a program that is blocked, failed, or done and not looked at yet, with the program's own message, such as "Run make test?".
+**Spaces.** The first screen is the Space tree. Each row has the title, subtitle, badges and state dot. Folding a row only changes the phone. A "Needs you" section at the top lists the programs that are blocked, failed, or done and not looked at yet, with the program's own message, such as "Run make test?". Each Host has its own part of the list. The menu makes a new Space.
 
-**A Space.** Tapping one shows its tabs. Swiping moves between them.
+**A Space.** Tapping one shows its tabs. Swiping moves between them. The menu makes a new terminal, a new web tab, or a Space inside this one. What dense shows in boxes beside the tree, such as dowt's panel, comes after the tabs.
 
-**A terminal.** It fills the screen. Above the keyboard is a row with the keys a phone lacks: Esc, Tab, Ctrl, arrows, and a few more. A text box lets you write or dictate a longer message before sending it, because typing directly into a terminal works badly with autocorrect. Pinching changes the font size.
+**A terminal.** It opens for reading: pinch to zoom, drag to move and to scroll back. "Type here" makes it fit the phone. Above the keyboard is a row with the keys a phone lacks: Esc, Tab, Ctrl, arrows, and a few more. A text box lets you write or dictate a longer message before sending it, because typing directly into a terminal works badly with autocorrect. Tapping the terminal types straight into it. While typing, pinching changes the font size.
+
+**Alerts.** They are off until you turn them on in the menu. Then denoise stays connected while it is closed, and shows a notification when something new needs you. Tapping it opens the tab.
 
 ## How it works
 
@@ -73,18 +73,22 @@ flowchart LR
 
 ### Connection
 
-dennet and every den listen on Unix sockets on the Mac. OpenSSH can connect a client to a Unix socket on the server (channel type `direct-streamlocal@openssh.com`). dennet already reaches remote Hosts this way, with `ssh -W <socket>`. denoise does the same, with all of its channels on one SSH connection.
+dennet and every den listen on Unix sockets on the Mac. denoise reaches them by running `nc -U <socket>` there, which connects the command's input and output to the socket. All of these commands share one SSH connection. sshd allows 10 of them at a time by default (`MaxSessions`), so denoise is careful with them: one for everything it asks dennet, and one for the tab on screen. A web page from the Mac takes up to three.
 
 SSH is the only login. Neither dennet nor den gets a network port.
+
+denoise asks the Mac every 15 seconds whether it is still there, and right away when the phone changes network or the app is opened. When there is no answer within 4 seconds, it connects again, and keeps trying. While the app is closed and alerts are off, it doesn't try.
 
 ### State, from dennet
 
 - denoise finds dennet's socket by running the same small shell probe that dennet uses for Hosts.
-- It speaks the Kubernetes-style HTTP API over that channel: list, then watch, for `spaces`, `surfaces`, `dens` and `hosts`.
-- When a watch ends, it continues from the last version seen. On `410 Gone` it lists again.
+- It speaks the Kubernetes-style HTTP API there, with HTTP/2, so that all requests share one connection. It watches `spaces`, `surfaces`, `dens`, `hosts` and `extensions`. A watch first sends every object there is, then the changes.
+- When a watch ends, denoise starts a new one, which sends everything again. Continuing where the old one stopped would save data, but it needs more code and a way out when dennet has forgotten that point.
+- An older dennet may not know a resource, such as `extensions`. That list is then empty.
 - Objects with a `deletionTimestamp` are hidden, as dense does.
 - "Needs you" comes from `status.programStatus` on each Den.
-- Nothing is stored on the phone except the connection settings and the key. The last tree seen may stay on screen while reconnecting, clearly marked as old.
+- Nothing is stored on the phone except the connection settings, the font size and the key. The last tree seen stays on screen while reconnecting, under a line that says it may be old.
+- New Spaces, tabs and Dens are made with the same requests that dense makes.
 
 ### Terminals, from den
 
@@ -96,7 +100,7 @@ denoise connects straight to the socket named in the Den's `status.socket` and s
 
 Both snapshot and output go into libghostty-vt, the terminal engine dense is built on. It keeps the screen, and denoise draws it. libghostty-vt can also encode keys. It does not draw, so the drawing code is denoise's own.
 
-After a disconnect, denoise attaches again and gets a new snapshot.
+After a disconnect, denoise attaches again and gets a new snapshot. What you typed while disconnected is not sent later: you saw it go nowhere, and it may not fit any more.
 
 ### Terminal size
 
@@ -109,21 +113,34 @@ denoise uses den's two attach modes:
 - **Reading** (default): watch-only. The Mac's size does not change. denoise shows the terminal at its real width, scaled to fit, and you can zoom and pan.
 - **Typing**: read-write. Tapping "Type here" makes the terminal fit the phone. Leaving the tab gives it back.
 
-**This needs a small change in den.** Today den never tells a client the terminal's current size, so a watch-only client can't know how wide to draw. den should send `cols` and `rows` in its `event` frame, after the snapshot and on every change. A typing client needs it too, for when the Mac takes the size back. Until then, M0 asks the tty of den's program once, with `stty size`, and doesn't notice later changes.
+denoise attaches only while the tab is on screen, so a tab you leave gives its size back at once.
+
+**den tells its clients the size.** It sends `cols` and `rows` in its `event` frame, after the snapshot and on every change. A watch-only client can't know how wide to draw without it. A typing client needs it too, for when the Mac takes the size back. Dens that were started before den did this don't send it. For those, denoise asks the tty of den's program once, with `stty size`, and doesn't notice later changes.
+
+### Panels and web pages
+
+- **Panels** are drawn by an Extension, such as dowt. denoise connects to the Extension's socket and speaks the same A2UI messages as dense. It knows the components that today's panels use, and says so where it meets another. Commands that only make sense in dense's window don't work.
+- **Web tabs** open in Android's own web view. A public page loads straight from the phone. A page on the Mac's `localhost`, or a file there, is fetched through SSH. That only works for reading: forms and WebSockets don't work, because Android doesn't let an app see what a page sends. Opening a port on the phone would solve it, but any other app on the phone could use that port too.
+
+### Alerts
+
+Android stops the connections of closed apps to save battery. While alerts are on, denoise runs a foreground service, so Android lets it stay connected. That costs a permanent notification and some battery. Nothing runs on the Mac for it.
 
 ### Other machines
 
 - **State** needs nothing new. dennet forwards requests for a Host's namespace.
-- **Terminals** can't go through dennet yet: forwarding attach is still on its to-do list. Until then, denoise asks the Mac to run `ssh -W <den socket> <spec.ssh>`. This uses the Mac's own SSH config and keys, so aliases in `spec.ssh` work and the phone's key is only needed on the Mac.
+- **Terminals** can't go through dennet yet: forwarding attach is still on its to-do list. Until then, denoise asks the Mac to run `ssh -W <den socket> <spec.ssh>`. This uses the Mac's own SSH config and keys, so aliases in `spec.ssh` work and the phone's key is only needed on the Mac. Panels and web tabs go the same way.
 
 ## Security
 
 The phone's key opens a shell on your Mac. Whoever can use it can do anything you can do there.
 
 - The key is made in the Android Keystore and can't be copied off the phone.
-- Using it requires unlocking with fingerprint or screen lock when the app opens.
+- Using it requires unlocking with fingerprint or screen lock. denoise asks when it starts. An unlock lasts 60 seconds, so a connection that drops later needs another one, unless you have just unlocked the phone.
+- That also goes for alerts: if the connection drops while the phone is in your pocket, denoise can't connect again by itself. It shows a notification that says so.
 - Host keys are checked, as described above.
-- Terminal output is untrusted. Links open only after a tap, and programs can't read the clipboard.
+- Terminal output is untrusted. A link opens only after a tap and a question that shows the whole address, and only if it is a web or mail address. Programs can't read the clipboard.
+- A web page from the internet can't reach the Mac through denoise. Only a tab whose page is on the Mac can.
 - Losing the phone means deleting one line from `authorized_keys`, and removing the phone from Tailscale.
 
 ## Technology
@@ -133,24 +150,29 @@ The phone's key opens a shell on your Mac. Whoever can use it can do anything yo
 | App | Kotlin and Jetpack Compose | Native, and the normal way to write Android apps |
 | Terminal | libghostty-vt through JNI | Same engine as dense. Its build already has Android support, and other Android apps use it |
 | SSH | ConnectBot's `cbssh` | Kotlin, active, Apache 2.0. See the gap below |
-| HTTP | OkHttp over an SSH channel | It accepts custom sockets, and dennet speaks HTTP/1.1 and HTTP/2 there |
+| HTTP | OkHttp over an SSH channel | It accepts custom sockets, and speaks HTTP/2 without TLS, as dennet does |
+| Web tabs | Android's WebView | It is there already |
 | Build | GitHub Actions makes the APK | No Android SDK needed on the Mac, as in `android-speech-lab` |
 
-**Android version:** 17 (API 37) or later. Nothing older is supported, so there is no compatibility code. Android 17 asks the user before an app may connect to the local Wi-Fi network. Its documentation says VPNs such as Tailscale are exempt.
+**Android version:** 17 (API 37) or later. Nothing older is supported, so there is no compatibility code. Android 17 asks the user before an app may connect to the local Wi-Fi network. Its documentation says VPNs such as Tailscale are exempt. denoise offers to ask for that permission when it can't reach the Mac.
 
-**Gap in `cbssh`:** its message definitions include Unix socket channels, but its public API opens only TCP ones. Either add the call there and offer it upstream, or start with a workaround: run `nc -U <socket>` on the Mac through a normal SSH command. M0 uses the workaround. Each socket then costs one SSH session, and sshd allows 10 per connection by default (`MaxSessions`), so M1 should add the call.
+**Gap in `cbssh`:** its message definitions include OpenSSH's Unix socket channels (`direct-streamlocal@openssh.com`), but its public API opens only TCP ones. Those channels would not count against `MaxSessions`, and would not need `nc`. With everything for dennet on one connection, the limit is no problem in practice. Use them once `cbssh` can.
 
 ## Milestones
 
-**M0: prove the risky parts.** No real UI. An APK that connects over Tailscale, lists Spaces, and draws one den's snapshot with libghostty-vt. *Done when it works from the phone on mobile data.*
+**M0: prove the risky parts.** Done. An APK that connects over Tailscale, lists Spaces, and draws one den's snapshot with libghostty-vt.
 
-**M1: read.** Setup screen, key, Space tree with live updates, "Needs you", and watch-only terminals with scrollback. Includes the den size change. *Done when you can tell from the phone which agent is waiting, and why.*
+**M1: read.** Built. Setup screen, key, Space tree with live updates, "Needs you", and watch-only terminals with scrollback. Includes the den size change. *Done when you can tell from the phone which agent is waiting, and why.*
 
-**M2: type.** Read-write attach, key row, text box, resize, automatic reconnect. *Done when you can answer an agent and see it continue. This is version 1.*
+**M2: type.** Built. Read-write attach, key row, text box, resize, automatic reconnect. *Done when you can answer an agent and see it continue. This is version 1.*
 
-**M3: other machines.** Hosts, through `ssh -W` on the Mac.
+**M3: other machines.** Built. Hosts, through `ssh -W` on the Mac. *Done when a Host's terminal opens on the phone.*
 
-**Later, in no order:** new tabs and new Spaces, notifications, Extension panels, web tabs.
+**After that.** Built: new tabs and new Spaces, alerts, Extension panels, web tabs.
+
+"Built" means that the code is there and tested without a phone. It becomes "Done" when it has worked on a real phone.
+
+**Later, if needed:** selecting and copying text in a terminal, more A2UI components, forms and WebSockets in web tabs from the Mac.
 
 ## How we know it works
 
@@ -174,5 +196,5 @@ The times are targets, not measurements.
 
 ## Open questions
 
-1. **Notifications.** Android stops background connections to save battery. A notification needs either a permanent connection, with a permanent notification and some battery use, or something on the Mac that sends a push. The second breaks "install nothing new". Decide after using version 1.
-2. **Is "Reading" the right default?** It protects the Mac's layout, but wide terminals are small on a phone. M1 will show.
+1. **Should alerts survive a dropped connection?** They would if the key could sign without an unlock while alerts are on. But then anyone who gets into denoise, or finds a hole in it, can use the key at any time. For now, safety wins.
+2. **Is "Reading" the right default?** It protects the Mac's layout, but wide terminals are small on a phone. Using it will show.

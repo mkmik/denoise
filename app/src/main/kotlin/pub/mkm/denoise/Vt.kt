@@ -6,29 +6,70 @@ import android.graphics.Paint
 import android.graphics.Typeface
 import kotlin.math.ceil
 
+private val LINK = Regex("https?://[^\\s<>\"'`│|]+")
+
+/** The web address in [text] that covers the character at [at]. */
+fun linkAt(text: String, at: Int): String? = LINK.findAll(text).firstOrNull { at in it.range }
+    ?.let { m -> m.value.trimEnd('.', ',', ';', ':', '!', '?', ')', ']').takeIf { at < m.range.first + it.length } }
+
 /**
  * One terminal: libghostty-vt keeps the screen, and [draw] paints the rows that changed into
  * [bitmap]. Not thread safe; everything runs on the main thread.
  */
-class Vt(val cols: Int, val rows: Int) : AutoCloseable {
-    private val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        typeface = Typeface.MONOSPACE
-        textSize = 24f
-    }
-    val cellW = ceil(paint.measureText("M")).toInt()
-    val cellH = ceil(paint.fontMetrics.run { descent - ascent }).toInt()
-    private val ascent = -paint.fontMetrics.ascent
+class Vt(cols: Int, rows: Int, textSize: Float) : AutoCloseable {
+    private val paint = paint(textSize)
 
-    val bitmap: Bitmap = Bitmap.createBitmap(cols * cellW, rows * cellH, Bitmap.Config.ARGB_8888)
-    private val canvas = Canvas(bitmap)
-    private val cells = IntArray(cols * rows * 4)
-    private val dirty = BooleanArray(rows)
+    var cols = 0
+        private set
+    var rows = 0
+        private set
+    var cellW = 0
+        private set
+    var cellH = 0
+        private set
+    private var ascent = 0f
+    val textSize get() = paint.textSize
+
+    /** A new one each time the size changes. */
+    lateinit var bitmap: Bitmap
+        private set
+    private lateinit var canvas: Canvas
+    private var cells = IntArray(0)
+    private var dirty = BooleanArray(0)
+    private var redraw = true
 
     /** The cursor's cell, counted from the top left, or -1. */
     var cursor = -1
         private set
 
     private var handle = create(cols, rows).also { check(it != 0L) { "libghostty-vt: no memory" } }
+
+    init {
+        layout(cols, rows, textSize)
+    }
+
+    /** Changes the size, in cells, and that of the letters, in pixels. */
+    fun layout(cols: Int, rows: Int, textSize: Float) {
+        if (handle == 0L || (cols == this.cols && rows == this.rows && textSize == paint.textSize)) return
+        paint.textSize = textSize
+        val (w, h) = cell(textSize)
+        cellW = w
+        cellH = h
+        ascent = -paint.fontMetrics.ascent
+        check(resize(handle, cols, rows, cellW, cellH)) { "libghostty-vt: no memory" }
+        this.cols = cols
+        this.rows = rows
+        bitmap = Bitmap.createBitmap(cols * cellW, rows * cellH, Bitmap.Config.ARGB_8888)
+        canvas = Canvas(bitmap)
+        cells = IntArray(cols * rows * 4)
+        dirty = BooleanArray(rows)
+        redraw = true
+    }
+
+    /** Clears everything, for a new snapshot. */
+    fun reset() {
+        if (handle != 0L) reset(handle)
+    }
 
     fun write(data: ByteArray, off: Int) {
         if (handle != 0L) write(handle, data, off)
@@ -37,7 +78,8 @@ class Vt(val cols: Int, val rows: Int) : AutoCloseable {
     /** Paints the changed rows and returns how many there were. */
     fun draw(): Int {
         if (handle == 0L) return 0
-        cursor = render(handle, cells, dirty)
+        cursor = render(handle, cells, dirty, redraw)
+        redraw = false
         var n = 0
         for (y in 0 until rows) if (dirty[y]) {
             drawRow(y)
@@ -65,13 +107,75 @@ class Vt(val cols: Int, val rows: Int) : AutoCloseable {
             paint.textSkewX = if (flags and ITALIC != 0) -0.2f else 0f
             paint.isUnderlineText = flags and UNDERLINE != 0
             paint.isStrikeThruText = flags and STRIKE != 0
-            canvas.drawText(if (cp == 0) " " else String(Character.toChars(cp)), (x * cellW).toFloat(), top + ascent, paint)
+            val text = when {
+                cp == 0 -> " "
+                flags and MORE != 0 -> grapheme(handle, x, y).let { String(it, 0, it.size) }
+                else -> String(Character.toChars(cp))
+            }
+            canvas.drawText(text, (x * cellW).toFloat(), top + ascent, paint)
         }
+    }
+
+    /** Whether the newest lines are in view. */
+    val atBottom get() = handle == 0L || atBottom(handle)
+
+    fun toBottom() {
+        if (handle != 0L) toBottom(handle)
+    }
+
+    /**
+     * Scrolls by [lines], up when negative. When [typing] into a program that scrolls by
+     * itself, returns what to send it instead.
+     */
+    fun scroll(lines: Int, x: Int, y: Int, typing: Boolean): ByteArray? = if (handle == 0L) null else scroll(handle, lines, x, y, typing)
+
+    /** What to send for a key: one of [Key], or [char], with the modifiers [mods]. */
+    fun key(key: Int, mods: Int = 0, char: Int = 0): ByteArray = if (handle == 0L) ByteArray(0) else key(handle, key, mods, char)
+
+    fun paste(text: String): ByteArray = (if (handle == 0L) null else paste(handle, text.toByteArray())) ?: ByteArray(0)
+
+    /** What is on the screen, for a screen reader. */
+    fun text(): String = (0 until rows).joinToString("\n") { y ->
+        String(CharArray(cols) { x -> cells[(y * cols + x) * 4].let { if (it in 33..0xffff) it.toChar() else ' ' } }).trimEnd()
+    }.trim()
+
+    /** The link at a cell: one the program set, or an address in the text. */
+    fun link(x: Int, y: Int): String? {
+        if (handle == 0L || x !in 0 until cols || y !in 0 until rows) return null
+        String(link(handle, x, y)).ifEmpty { null }?.let { return it }
+        // An address can go on in the rows below and above, so look at the whole screen as one line.
+        val text = String(CharArray(cols * rows) { i -> cells[i * 4].let { if (it in 33..0xffff) it.toChar() else ' ' } })
+        return linkAt(text, y * cols + x)
     }
 
     override fun close() {
         if (handle != 0L) free(handle)
         handle = 0
+    }
+
+    /** GHOSTTY_KEY_* and GHOSTTY_MODS_* in ghostty/vt/key/event.h. */
+    object Key {
+        const val A = 20
+        const val BACKSPACE = 53
+        const val ENTER = 58
+        const val TAB = 64
+        const val DELETE = 68
+        const val END = 69
+        const val HOME = 71
+        const val PAGE_DOWN = 73
+        const val PAGE_UP = 74
+        const val DOWN = 75
+        const val LEFT = 76
+        const val RIGHT = 77
+        const val UP = 78
+        const val ESCAPE = 120
+
+        const val SHIFT = 1
+        const val CTRL = 1 shl 1
+        const val ALT = 1 shl 2
+
+        /** The key that types [c], or 0 when it isn't a letter. */
+        fun of(c: Char) = if (c in 'a'..'z') A + (c - 'a') else 0
     }
 
     companion object {
@@ -83,13 +187,35 @@ class Vt(val cols: Int, val rows: Int) : AutoCloseable {
         private const val STRIKE = 1 shl 6
         private const val UNDERLINE = 7 shl 8
 
+        /** FLAG_MORE in vt.c. */
+        private const val MORE = 1 shl 30
+
+        private fun paint(textSize: Float) = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            typeface = Typeface.MONOSPACE
+            this.textSize = textSize
+        }
+
+        /** The width and height of a cell, in pixels, for letters of [textSize]. */
+        fun cell(textSize: Float): Pair<Int, Int> = paint(textSize).run {
+            ceil(measureText("M")).toInt() to ceil(fontMetrics.run { descent - ascent }).toInt()
+        }
+
         init {
             System.loadLibrary("denoise")
         }
 
         @JvmStatic private external fun create(cols: Int, rows: Int): Long
         @JvmStatic private external fun free(h: Long)
+        @JvmStatic private external fun reset(h: Long)
+        @JvmStatic private external fun resize(h: Long, cols: Int, rows: Int, cellW: Int, cellH: Int): Boolean
         @JvmStatic private external fun write(h: Long, data: ByteArray, off: Int)
-        @JvmStatic private external fun render(h: Long, cells: IntArray, dirty: BooleanArray): Int
+        @JvmStatic private external fun render(h: Long, cells: IntArray, dirty: BooleanArray, all: Boolean): Int
+        @JvmStatic private external fun grapheme(h: Long, x: Int, y: Int): IntArray
+        @JvmStatic private external fun link(h: Long, x: Int, y: Int): ByteArray
+        @JvmStatic private external fun atBottom(h: Long): Boolean
+        @JvmStatic private external fun toBottom(h: Long)
+        @JvmStatic private external fun key(h: Long, key: Int, mods: Int, char: Int): ByteArray
+        @JvmStatic private external fun scroll(h: Long, lines: Int, x: Int, y: Int, typing: Boolean): ByteArray?
+        @JvmStatic private external fun paste(h: Long, text: ByteArray): ByteArray?
     }
 }
