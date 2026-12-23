@@ -44,9 +44,46 @@ jobs:
           echo "ANDROID_NDK_HOME=$ANDROID_HOME/ndk/29.0.14206865" >> "$GITHUB_ENV"
 
       - name: Test, and build the APK
-        run: gradle --no-daemon testDebugUnitTest assembleDebug
+        env:
+          BUILD_NUMBER: ${{ github.run_number }}
+          KEYSTORE_BASE64: ${{ secrets.SIGNING_KEYSTORE_BASE64 }}
+          SIGNING_PASSWORD: ${{ secrets.SIGNING_PASSWORD }}
+        run: |
+          # PRs from forks don't get the secrets.
+          if [ -n "$KEYSTORE_BASE64" ]; then
+            export SIGNING_KEYSTORE="$RUNNER_TEMP/release.p12"
+            printf %s "$KEYSTORE_BASE64" | base64 -d > "$SIGNING_KEYSTORE"
+          fi
+          unset KEYSTORE_BASE64
+          gradle --no-daemon testDebugUnitTest assembleRelease
+
+      # Phones refuse an update signed with another key, so never publish one.
+      - name: Check who signed the APK
+        if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
+        run: |
+          "$ANDROID_HOME/build-tools/37.0.0/apksigner" verify --print-certs app/build/outputs/apk/release/app-release.apk | tee "$RUNNER_TEMP/certs"
+          grep -q 9930820c47924aab67dda4f19970e6b6a487473649b6e7bf166636d68caea0e1 "$RUNNER_TEMP/certs"
 
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: denoise-debug-apk
-          path: app/build/outputs/apk/debug/*.apk
+          name: denoise-apk
+          path: app/build/outputs/apk/release/app-release.apk
+
+  release:
+    if: github.event_name == 'push'
+    needs: apk
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      actions: read
+      contents: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+      VERSION: 0.0.${{ github.run_number }}
+    steps:
+      - name: Publish the APK as a GitHub Release
+        run: |
+          gh run download "$GITHUB_RUN_ID" --name denoise-apk
+          mv app-release.apk "denoise-$VERSION.apk"
+          gh release create "v$VERSION" "denoise-$VERSION.apk" --target "$GITHUB_SHA" --title "$VERSION" --generate-notes

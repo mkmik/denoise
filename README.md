@@ -14,8 +14,10 @@ screen that connects, lists your Spaces and shows one terminal, read-only.
 
 It needs Android 17 or later, and a Mac with Remote Login (sshd) on.
 
-1. Install the APK from the CI run of the commit you want (artifact
-   `denoise-debug-apk`), with `adb install` or by opening it on the phone.
+1. Install the APK from the [latest release](https://github.com/mkmik/denoise/releases/latest)
+   by opening it on the phone. To get updates too, install
+   [Obtainium](https://github.com/ImranR98/Obtainium) and add
+   `https://github.com/mkmik/denoise` there instead.
 2. Open denoise. Add the key it shows to `~/.ssh/authorized_keys` on the Mac.
 3. Type `user@host`, using the Mac's Tailscale name, and tap Connect.
 4. The first time, compare the fingerprint with the Mac's. This prints them:
@@ -31,9 +33,14 @@ The host must be reached over Tailscale (or another VPN) or the internet.
 Android 17 blocks direct connections to your own Wi-Fi network, and denoise
 does not ask for that permission yet.
 
-Each CI run signs the APK with a new key, so Android won't install one over
-another. Uninstall the old one first. That also deletes the SSH key, so you
-have to add the new one to the Mac.
+Every push to `main` publishes a release. All releases are signed with the same
+key, so a new one installs over the old one and keeps your settings and SSH key.
+
+To try a PR, get the `denoise-apk` artifact from its CI run. It is signed with
+the same key, unless the PR comes from a fork. Android won't install an APK
+signed with another key, such as one you built yourself, over a release.
+Uninstall the release first. That also deletes the SSH key, so you have to add
+the new one to the Mac.
 
 ## Build
 
@@ -42,7 +49,7 @@ named in `app/build.gradle.kts`. Set `ANDROID_HOME` to the SDK and
 `ANDROID_NDK_HOME` to that NDK.
 
 ```sh
-gradle testDebugUnitTest assembleDebug
+gradle testDebugUnitTest assembleRelease
 ```
 
 ## License
