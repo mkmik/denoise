@@ -109,7 +109,7 @@ denoise uses den's two attach modes:
 - **Reading** (default): watch-only. The Mac's size does not change. denoise shows the terminal at its real width, scaled to fit, and you can zoom and pan.
 - **Typing**: read-write. Tapping "Type here" makes the terminal fit the phone. Leaving the tab gives it back.
 
-**This needs a small change in den.** Today den never tells a client the terminal's current size, so a watch-only client can't know how wide to draw. den should send `cols` and `rows` in its `event` frame, after the snapshot and on every change. A typing client needs it too, for when the Mac takes the size back.
+**This needs a small change in den.** Today den never tells a client the terminal's current size, so a watch-only client can't know how wide to draw. den should send `cols` and `rows` in its `event` frame, after the snapshot and on every change. A typing client needs it too, for when the Mac takes the size back. Until then, M0 asks the tty of den's program once, with `stty size`, and doesn't notice later changes.
 
 ### Other machines
 
@@ -136,7 +136,9 @@ The phone's key opens a shell on your Mac. Whoever can use it can do anything yo
 | HTTP | OkHttp over an SSH channel | It accepts custom sockets, and dennet speaks HTTP/1.1 and HTTP/2 there |
 | Build | GitHub Actions makes the APK | No Android SDK needed on the Mac, as in `android-speech-lab` |
 
-**Gap in `cbssh`:** its message definitions include Unix socket channels, but its public API opens only TCP ones. Either add the call there and offer it upstream, or start with a workaround: run `nc -U <socket>` on the Mac through a normal SSH command.
+**Android version:** 17 (API 37) or later. Nothing older is supported, so there is no compatibility code. Android 17 asks the user before an app may connect to the local Wi-Fi network. Its documentation says VPNs such as Tailscale are exempt.
+
+**Gap in `cbssh`:** its message definitions include Unix socket channels, but its public API opens only TCP ones. Either add the call there and offer it upstream, or start with a workaround: run `nc -U <socket>` on the Mac through a normal SSH command. M0 uses the workaround. Each socket then costs one SSH session, and sshd allows 10 per connection by default (`MaxSessions`), so M1 should add the call.
 
 ## Milestones
 
@@ -173,5 +175,4 @@ The times are targets, not measurements.
 ## Open questions
 
 1. **Notifications.** Android stops background connections to save battery. A notification needs either a permanent connection, with a permanent notification and some battery use, or something on the Mac that sends a push. The second breaks "install nothing new". Decide after using version 1.
-2. **Oldest Android version.** Proposed: Android 13. It depends on your phone.
-3. **Is "Reading" the right default?** It protects the Mac's layout, but wide terminals are small on a phone. M1 will show.
+2. **Is "Reading" the right default?** It protects the Mac's layout, but wide terminals are small on a phone. M1 will show.

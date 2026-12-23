@@ -1,0 +1,39 @@
+plugins {
+    id("com.android.application") version "9.5.3"
+    id("org.jetbrains.kotlin.plugin.compose") version "2.5.0"
+}
+
+android {
+    namespace = "pub.mkm.denoise"
+    compileSdk = 37
+    ndkVersion = "29.0.14206865"
+    defaultConfig {
+        applicationId = "pub.mkm.denoise"
+        minSdk = 37
+        targetSdk = 37
+        versionCode = 1
+        versionName = "0.0.1"
+        // Phones that run Android 17 are all 64-bit ARM.
+        ndk { abiFilters += "arm64-v8a" }
+        // Also in debug builds: libghostty-vt is many times slower without it.
+        externalNativeBuild { cmake { arguments += "-DCMAKE_BUILD_TYPE=Release" } }
+    }
+    externalNativeBuild {
+        cmake {
+            path = file("src/main/cpp/CMakeLists.txt")
+            version = "4.1.2"
+        }
+    }
+    buildFeatures { compose = true }
+    packaging { resources.excludes += "META-INF/{LICENSE*,NOTICE*,DEPENDENCIES,versions/**}" }
+}
+
+dependencies {
+    implementation(platform("androidx.compose:compose-bom:2026.12.00"))
+    implementation("androidx.compose.material3:material3")
+    implementation("androidx.activity:activity-compose:1.13.1")
+    implementation("org.connectbot.sshlib:sshlib:0.6.16")
+    testImplementation("junit:junit:4.13.2")
+    // Android has org.json, but unit tests on the JVM only get stubs of it.
+    testImplementation("org.json:json:20261213")
+}
