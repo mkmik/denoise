@@ -9,6 +9,8 @@ typedef struct {
     GhosttyRenderState state;
     GhosttyRenderStateRowIterator rows;
     GhosttyRenderStateRowCells cells;
+    GhosttyKeyEncoder keys;
+    GhosttyMouseEncoder mouse;
     uint16_t cols, lines;
 } Vt;
 
@@ -17,6 +19,8 @@ typedef struct {
 JNIEXPORT void JNICALL FN(free)(JNIEnv *env, jclass cls, jlong h) {
     (void)env, (void)cls;
     Vt *vt = (Vt *)h;
+    ghostty_mouse_encoder_free(vt->mouse);
+    ghostty_key_encoder_free(vt->keys);
     ghostty_render_state_row_cells_free(vt->cells);
     ghostty_render_state_row_iterator_free(vt->rows);
     ghostty_render_state_free(vt->state);
@@ -32,11 +36,31 @@ JNIEXPORT jlong JNICALL FN(create)(JNIEnv *env, jclass cls, jint cols, jint rows
     if (ghostty_terminal_new(NULL, &vt->term, vt->cols, vt->lines) != GHOSTTY_SUCCESS ||
         ghostty_render_state_new(NULL, &vt->state) != GHOSTTY_SUCCESS ||
         ghostty_render_state_row_iterator_new(NULL, &vt->rows) != GHOSTTY_SUCCESS ||
-        ghostty_render_state_row_cells_new(NULL, &vt->cells) != GHOSTTY_SUCCESS) {
+        ghostty_render_state_row_cells_new(NULL, &vt->cells) != GHOSTTY_SUCCESS ||
+        ghostty_key_encoder_new(NULL, &vt->keys) != GHOSTTY_SUCCESS ||
+        ghostty_mouse_encoder_new(NULL, &vt->mouse) != GHOSTTY_SUCCESS) {
         FN(free)(env, cls, (jlong)vt);
         return 0;
     }
+    // den keeps 5000 lines unless its spec says otherwise. The default here is a single page.
+    size_t scrollback = 32 << 20;
+    ghostty_terminal_set(vt->term, GHOSTTY_TERMINAL_OPT_SCROLLBACK_MAX_BYTES, &scrollback);
     return (jlong)vt;
+}
+
+JNIEXPORT void JNICALL FN(reset)(JNIEnv *env, jclass cls, jlong h) {
+    (void)env, (void)cls;
+    ghostty_terminal_reset(((Vt *)h)->term);
+}
+
+JNIEXPORT jboolean JNICALL FN(resize)(JNIEnv *env, jclass cls, jlong h, jint cols, jint rows, jint w, jint hpx) {
+    (void)env, (void)cls;
+    Vt *vt = (Vt *)h;
+    if (ghostty_terminal_resize(vt->term, (uint16_t)cols, (uint16_t)rows, (uint32_t)w, (uint32_t)hpx) != GHOSTTY_SUCCESS)
+        return JNI_FALSE;
+    vt->cols = (uint16_t)cols;
+    vt->lines = (uint16_t)rows;
+    return JNI_TRUE;
 }
 
 JNIEXPORT void JNICALL FN(write)(JNIEnv *env, jclass cls, jlong h, jbyteArray data, jint off) {
@@ -53,16 +77,21 @@ static jint argb(GhosttyColorRgb c) {
     return (jint)(0xff000000u | (uint32_t)c.r << 16 | (uint32_t)c.g << 8 | c.b);
 }
 
+// Set in a cell's flags when it has more code points than the one in `cells`;
+// `grapheme` gets them all. libghostty's own flags use the low bits.
+#define FLAG_MORE (1 << 30)
+
 // Fills `cells` (4 ints a cell: code point, foreground, background, style
-// flags) and sets `dirty`, for the rows that changed since the last call.
-// Returns the cursor's cell index, or -1 if it is hidden.
-//
-// ponytail: only the first code point of a cell, so combined emoji and accents
-// written as separate code points lose their other parts. M1 can add them.
-JNIEXPORT jint JNICALL FN(render)(JNIEnv *env, jclass cls, jlong h, jintArray cells, jbooleanArray dirty) {
+// flags) and sets `dirty`, for the rows that changed since the last call, or
+// for all of them. Returns the cursor's cell index, or -1 if it is hidden.
+JNIEXPORT jint JNICALL FN(render)(JNIEnv *env, jclass cls, jlong h, jintArray cells, jbooleanArray dirty, jboolean all) {
     (void)cls;
     Vt *vt = (Vt *)h;
     if (ghostty_render_state_update(vt->state, vt->term) != GHOSTTY_SUCCESS) return -1;
+    if (all) {
+        GhosttyRenderStateDirty full = GHOSTTY_RENDER_STATE_DIRTY_FULL;
+        ghostty_render_state_set(vt->state, GHOSTTY_RENDER_STATE_OPT_DIRTY, &full);
+    }
     GhosttyRenderStateColors colors = GHOSTTY_INIT_SIZED(GhosttyRenderStateColors);
     ghostty_render_state_get(vt->state, GHOSTTY_RENDER_STATE_DATA_COLORS, &colors);
     ghostty_render_state_get(vt->state, GHOSTTY_RENDER_STATE_DATA_ROW_ITERATOR, &vt->rows);
@@ -88,7 +117,7 @@ JNIEXPORT jint JNICALL FN(render)(JNIEnv *env, jclass cls, jlong h, jintArray ce
             line[n * 4] = (jint)cp;
             line[n * 4 + 1] = argb(inverse ? bg : fg);
             line[n * 4 + 2] = argb(inverse ? fg : bg);
-            line[n * 4 + 3] = style.flags;
+            line[n * 4 + 3] = style.flags | (text.len > 1 ? FLAG_MORE : 0);
             n++;
         }
         (*env)->SetIntArrayRegion(env, cells, y * vt->cols * 4, n * 4, line);
@@ -101,4 +130,143 @@ JNIEXPORT jint JNICALL FN(render)(JNIEnv *env, jclass cls, jlong h, jintArray ce
     GhosttyRenderStateCursor cur = GHOSTTY_INIT_SIZED(GhosttyRenderStateCursor);
     ghostty_render_state_get(vt->state, GHOSTTY_RENDER_STATE_DATA_CURSOR, &cur);
     return cur.visible && cur.viewport_has_value ? cur.viewport_y * vt->cols + cur.viewport_x : -1;
+}
+
+static bool ref_at(Vt *vt, jint x, jint y, GhosttyGridRef *ref) {
+    GhosttyPoint at = {.tag = GHOSTTY_POINT_TAG_VIEWPORT, .value = {.coordinate = {.x = (uint16_t)x, .y = (uint32_t)y}}};
+    *ref = (GhosttyGridRef){0};
+    return ghostty_terminal_grid_ref(vt->term, at, ref) == GHOSTTY_SUCCESS;
+}
+
+// All code points of a cell of the viewport.
+JNIEXPORT jintArray JNICALL FN(grapheme)(JNIEnv *env, jclass cls, jlong h, jint x, jint y) {
+    (void)cls;
+    GhosttyGridRef ref;
+    uint32_t text[32];
+    size_t n = 0;
+    if (!ref_at((Vt *)h, x, y, &ref) || ghostty_grid_ref_graphemes(&ref, text, 32, &n) != GHOSTTY_SUCCESS) n = 0;
+    jintArray out = (*env)->NewIntArray(env, (jsize)n);
+    if (out) (*env)->SetIntArrayRegion(env, out, 0, (jsize)n, (const jint *)text);
+    return out;
+}
+
+static jbyteArray bytes(JNIEnv *env, const uint8_t *p, size_t n) {
+    jbyteArray out = (*env)->NewByteArray(env, (jsize)n);
+    if (out) (*env)->SetByteArrayRegion(env, out, 0, (jsize)n, (const jbyte *)p);
+    return out;
+}
+
+// The address a program linked a cell of the viewport to (OSC 8), empty for none.
+JNIEXPORT jbyteArray JNICALL FN(link)(JNIEnv *env, jclass cls, jlong h, jint x, jint y) {
+    (void)cls;
+    GhosttyGridRef ref;
+    uint8_t uri[4096];
+    size_t n = 0;
+    if (!ref_at((Vt *)h, x, y, &ref) || ghostty_grid_ref_hyperlink_uri(&ref, uri, sizeof uri, &n) != GHOSTTY_SUCCESS) n = 0;
+    return bytes(env, uri, n);
+}
+
+static bool mode(Vt *vt, GhosttyMode m) {
+    GhosttyTerminalModeConfig c = {.mode = m};
+    return ghostty_terminal_get(vt->term, GHOSTTY_TERMINAL_DATA_MODE, &c) == GHOSTTY_SUCCESS && c.value;
+}
+
+// Whether the viewport is at the bottom, where the program draws.
+JNIEXPORT jboolean JNICALL FN(atBottom)(JNIEnv *env, jclass cls, jlong h) {
+    (void)env, (void)cls;
+    bool active = true;
+    ghostty_terminal_get(((Vt *)h)->term, GHOSTTY_TERMINAL_DATA_VIEWPORT_ACTIVE, &active);
+    return active;
+}
+
+JNIEXPORT void JNICALL FN(toBottom)(JNIEnv *env, jclass cls, jlong h) {
+    (void)env, (void)cls;
+    ghostty_terminal_scroll_viewport(((Vt *)h)->term, (GhosttyTerminalScrollViewport){.tag = GHOSTTY_TERMINAL_SCROLL_VIEWPORT_BOTTOM});
+}
+
+static size_t encode_key(Vt *vt, jint key, jint mods, jint cp, const char *utf8, size_t len, uint8_t *buf, size_t cap) {
+    GhosttyKeyEvent e;
+    if (ghostty_key_event_new(NULL, &e) != GHOSTTY_SUCCESS) return 0;
+    ghostty_key_event_set_action(e, GHOSTTY_KEY_ACTION_PRESS);
+    ghostty_key_event_set_key(e, (GhosttyKey)key);
+    ghostty_key_event_set_mods(e, (GhosttyMods)mods);
+    if (cp) ghostty_key_event_set_unshifted_codepoint(e, (uint32_t)cp);
+    if (len) ghostty_key_event_set_utf8(e, (GhosttyString){.ptr = (const uint8_t *)utf8, .len = len});
+    ghostty_key_encoder_set_from_terminal(vt->keys, vt->term);
+    size_t n = 0;
+    if (ghostty_key_encoder_encode(vt->keys, e, buf, cap, &n) != GHOSTTY_SUCCESS) n = 0;
+    ghostty_key_event_free(e);
+    return n;
+}
+
+// The bytes a key press sends, in the way the program asked for. `cp` is the
+// character on the key without modifiers, or 0.
+JNIEXPORT jbyteArray JNICALL FN(key)(JNIEnv *env, jclass cls, jlong h, jint key, jint mods, jint cp) {
+    (void)cls;
+    uint8_t buf[128];
+    char c = (char)cp;
+    size_t n = encode_key((Vt *)h, key, mods, cp, &c, cp > 32 && cp < 127 ? 1 : 0, buf, sizeof buf);
+    return bytes(env, buf, n);
+}
+
+// Scrolls by `lines` (up is negative) with the finger on cell x, y. When
+// `typing` into a program that scrolls by itself, returns the bytes that ask
+// it to. Otherwise moves the viewport and returns nothing.
+JNIEXPORT jbyteArray JNICALL FN(scroll)(JNIEnv *env, jclass cls, jlong h, jint lines, jint x, jint y, jboolean typing) {
+    (void)cls;
+    Vt *vt = (Vt *)h;
+    uint8_t buf[1024];
+    size_t n = 0;
+    int count = abs(lines) < 20 ? abs(lines) : 20;
+    bool tracking = false;
+    GhosttyTerminalScreen screen = GHOSTTY_TERMINAL_SCREEN_PRIMARY;
+    ghostty_terminal_get(vt->term, GHOSTTY_TERMINAL_DATA_MOUSE_TRACKING, &tracking);
+    ghostty_terminal_get(vt->term, GHOSTTY_TERMINAL_DATA_ACTIVE_SCREEN, &screen);
+    if (typing && tracking) {
+        GhosttyMouseEvent e;
+        if (ghostty_mouse_event_new(NULL, &e) != GHOSTTY_SUCCESS) return NULL;
+        GhosttyMouseEncoderSize size = GHOSTTY_INIT_SIZED(GhosttyMouseEncoderSize);
+        size.screen_width = vt->cols;
+        size.screen_height = vt->lines;
+        size.cell_width = size.cell_height = 1;
+        ghostty_mouse_encoder_set_from_terminal(vt->mouse, vt->term);
+        ghostty_mouse_encoder_set(vt->mouse, GHOSTTY_MOUSE_ENCODER_OPT_SIZE, &size);
+        ghostty_mouse_event_set_action(e, GHOSTTY_MOUSE_ACTION_PRESS);
+        ghostty_mouse_event_set_button(e, lines < 0 ? GHOSTTY_MOUSE_BUTTON_FOUR : GHOSTTY_MOUSE_BUTTON_FIVE);
+        ghostty_mouse_event_set_position(e, (GhosttyMousePosition){(float)x + 0.5f, (float)y + 0.5f});
+        for (int i = 0; i < count; i++) {
+            size_t m = 0;
+            if (ghostty_mouse_encoder_encode(vt->mouse, e, buf + n, sizeof buf - n, &m) != GHOSTTY_SUCCESS) break;
+            n += m;
+        }
+        ghostty_mouse_event_free(e);
+        return bytes(env, buf, n);
+    }
+    if (typing && screen == GHOSTTY_TERMINAL_SCREEN_ALTERNATE && mode(vt, GHOSTTY_MODE_MOUSE_ALTERNATE_SCROLL)) {
+        jint key = lines < 0 ? GHOSTTY_KEY_ARROW_UP : GHOSTTY_KEY_ARROW_DOWN;
+        for (int i = 0; i < count; i++) n += encode_key(vt, key, 0, 0, NULL, 0, buf + n, sizeof buf - n);
+        return bytes(env, buf, n);
+    }
+    GhosttyTerminalScrollViewport by = {.tag = GHOSTTY_TERMINAL_SCROLL_VIEWPORT_DELTA, .value = {.delta = lines}};
+    ghostty_terminal_scroll_viewport(vt->term, by);
+    return NULL;
+}
+
+// The bytes that paste `text`. Control characters, which could press keys,
+// are taken out.
+JNIEXPORT jbyteArray JNICALL FN(paste)(JNIEnv *env, jclass cls, jlong h, jbyteArray text) {
+    (void)cls;
+    jsize len = (*env)->GetArrayLength(env, text);
+    char *in = malloc((size_t)len + 1);
+    uint8_t *out = malloc((size_t)len + 32);
+    jbyteArray result = NULL;
+    size_t n = 0;
+    if (in && out) {
+        (*env)->GetByteArrayRegion(env, text, 0, len, (jbyte *)in);
+        if (ghostty_paste_encode(in, (size_t)len, mode((Vt *)h, GHOSTTY_MODE_BRACKETED_PASTE), out, (size_t)len + 32, &n) == GHOSTTY_SUCCESS)
+            result = bytes(env, out, n);
+    }
+    free(in);
+    free(out);
+    return result;
 }

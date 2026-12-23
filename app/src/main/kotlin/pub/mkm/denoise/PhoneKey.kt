@@ -2,7 +2,9 @@ package pub.mkm.denoise
 
 import android.security.keystore.KeyGenParameterSpec
 import android.security.keystore.KeyProperties
+import android.security.keystore.UserNotAuthenticatedException
 import org.connectbot.sshlib.SshSigning
+import java.security.InvalidKeyException
 import java.security.KeyPairGenerator
 import java.security.KeyStore
 import java.security.PrivateKey
@@ -17,6 +19,15 @@ import java.util.Base64
 class PhoneKey private constructor(private val private: PrivateKey, val blob: ByteArray) {
     /** The line for ~/.ssh/authorized_keys. */
     val line get() = "$TYPE ${Base64.getEncoder().encodeToString(blob)} denoise"
+
+    /** Whether it needs an unlock before it can sign. */
+    val locked get() = try {
+        Signature.getInstance("SHA256withECDSA").initSign(private)
+        false
+    } catch (e: InvalidKeyException) {
+        // It can also be gone for good, because the screen lock was removed. Then sign() says so.
+        e is UserNotAuthenticatedException
+    }
 
     fun sign(data: ByteArray): ByteArray {
         val der = Signature.getInstance("SHA256withECDSA").run {

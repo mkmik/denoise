@@ -48,6 +48,7 @@ dependencies {
     implementation("androidx.compose.material3:material3")
     implementation("androidx.activity:activity-compose:1.13.1")
     implementation("org.connectbot.sshlib:sshlib:0.6.16")
+    implementation("com.squareup.okhttp3:okhttp:5.5.1")
     testImplementation("junit:junit:4.13.2")
     // Android has org.json, but unit tests on the JVM only get stubs of it.
     testImplementation("org.json:json:20261213")
