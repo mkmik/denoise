@@ -1,7 +1,9 @@
 package pub.mkm.denoise
 
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 import org.connectbot.sshlib.AuthHandler
 import org.connectbot.sshlib.AuthPublicKey
@@ -50,7 +52,8 @@ class Mac private constructor(private val ssh: SshClient) {
                 }
             })
             try {
-                when (val r = ssh.connect()) {
+                // cbssh opens the socket on the caller's thread, and Android forbids that on the main one.
+                when (val r = withContext(Dispatchers.IO) { ssh.connect() }) {
                     ConnectResult.Success -> {}
                     is ConnectResult.HostKeyRejected -> throw HostKeyException(r.key, changed = trusted != null)
                     is ConnectResult.TransportError -> throw IOException("Can't reach $host:$port. Is the Mac awake, and Tailscale on? (${r.cause.message})", r.cause)
