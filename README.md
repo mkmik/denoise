@@ -9,7 +9,7 @@ on your machine.
 
 - The first screen has your Spaces, with what needs you at the top.
 - Terminals open for reading and keep their size on the Mac. "Type here" makes
-  them fit the phone.
+  them fit the phone. Hold a finger on one to select and copy its text.
 - It also shows web tabs and Extension panels, and makes new tabs and Spaces.
 - It reaches the Hosts that your Mac's dennet knows.
 - If you turn on alerts, it tells you when a program needs an answer, also
