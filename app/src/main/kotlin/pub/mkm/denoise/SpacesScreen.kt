@@ -38,13 +38,13 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 
-/** dense's colors for dots and badges (SpaceRow.color in its SpaceSidebar.swift), and its panels' names for them. */
+/** The color of a dot or a badge, by dense's names and its panels' names for them. */
 @Composable
 fun tone(name: String): Color = when (name) {
-    "busy", "info" -> Color(0xFF7BA0E0)
-    "waiting", "warning", "warn" -> Color(0xFFE09A4C)
-    "error" -> Color(0xFFE0706C)
-    "done", "ok", "success" -> Color(0xFF6CBF7B)
+    "busy", "info" -> LocalTheme.current.tones.busy
+    "waiting", "warning", "warn" -> LocalTheme.current.tones.waiting
+    "error" -> LocalTheme.current.tones.error
+    "done", "ok", "success" -> LocalTheme.current.tones.done
     else -> MaterialTheme.colorScheme.onSurfaceVariant
 }
 
@@ -116,7 +116,7 @@ fun Ask(title: String, label: String, optional: Boolean = false, onClose: () -> 
 
 /** The Space tree, below what needs the user. */
 @Composable
-fun SpacesScreen(model: Model, world: World, link: Model.Link, unlock: () -> Unit, setAlerts: (Boolean) -> Unit, open: (Space, Tab?) -> Unit) {
+fun SpacesScreen(model: Model, world: World, link: Model.Link, unlock: () -> Unit, setAlerts: (Boolean) -> Unit, settings: () -> Unit, open: (Space, Tab?) -> Unit) {
     // Folding here is only for the phone: the Mac's tree stays as it is.
     val folds = remember { mutableStateMapOf<String, Boolean>() }
     var asking by remember { mutableStateOf(false) }
@@ -128,6 +128,7 @@ fun SpacesScreen(model: Model, world: World, link: Model.Link, unlock: () -> Uni
             Menu(
                 "New Space…" to { asking = true },
                 (if (model.alerts) "Stop alerts" else "Alert me when a Space needs me") to { setAlerts(!model.alerts) },
+                "Settings" to settings,
                 "Disconnect" to model::disconnect,
             )
         }
@@ -155,7 +156,7 @@ fun SpacesScreen(model: Model, world: World, link: Model.Link, unlock: () -> Uni
 }
 
 @Composable
-private fun Header(text: String) = Text(
+fun Header(text: String) = Text(
     text, Modifier.padding(start = 16.dp, top = 16.dp, bottom = 4.dp).semantics { heading() },
     MaterialTheme.colorScheme.primary, style = MaterialTheme.typography.titleSmall,
 )

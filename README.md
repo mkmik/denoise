@@ -12,6 +12,7 @@ on your machine.
   them fit the phone. Hold a finger on one to select and copy its text.
 - It also shows web tabs and Extension panels, and makes new tabs and Spaces.
 - It reaches the Hosts that your Mac's dennet knows.
+- It has a dark theme, and an Acme one for paper lovers. Choose in Settings.
 - If you turn on alerts, it tells you when a program needs an answer, also
   while it is closed.
 

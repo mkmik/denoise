@@ -5,12 +5,16 @@ import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Intent
 import android.content.pm.PackageManager
+import android.graphics.Color
+import android.graphics.drawable.ColorDrawable
 import android.hardware.biometrics.BiometricManager.Authenticators
 import android.hardware.biometrics.BiometricPrompt
 import android.net.Uri
 import android.os.Bundle
 import android.os.CancellationSignal
+import android.view.ContextThemeWrapper
 import androidx.activity.ComponentActivity
+import androidx.activity.SystemBarStyle
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts.RequestPermission
@@ -32,8 +36,8 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
-import androidx.compose.material3.darkColorScheme
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -41,7 +45,10 @@ import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.toArgb
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.unit.dp
 
@@ -54,6 +61,7 @@ class MainActivity : ComponentActivity() {
     /** The tab to show next in [space]. */
     private var tab by mutableStateOf<String?>(null)
     private var link by mutableStateOf<String?>(null)
+    private var settings by mutableStateOf(false)
     private var prompt: CancellationSignal? = null
 
     private val askAlerts = registerForActivityResult(RequestPermission()) { granted ->
@@ -63,18 +71,34 @@ class MainActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        enableEdgeToEdge()
+        dress(model.theme)
         if (savedInstanceState == null) follow(intent)
         else {
             space = savedInstanceState.getString(Alerts.SPACE)
             tab = savedInstanceState.getString(Alerts.TAB_ID)
+            settings = savedInstanceState.getBoolean(SETTINGS)
         }
         if (model.alerts) startForegroundService(Intent(this, AlertService::class.java))
         setContent {
-            MaterialTheme(darkColorScheme()) {
-                Surface(Modifier.fillMaxSize()) { Box(Modifier.safeDrawingPadding().imePadding()) { Content() } }
+            val theme = model.theme
+            LaunchedEffect(theme) { dress(theme) }
+            // Android's own date pickers take their colors from here, and web pages whether to be light or dark.
+            val context = remember(theme) {
+                ContextThemeWrapper(this, if (theme.light) android.R.style.Theme_DeviceDefault_Light_NoActionBar else android.R.style.Theme_DeviceDefault_NoActionBar)
+            }
+            CompositionLocalProvider(LocalTheme provides theme, LocalContext provides context) {
+                MaterialTheme(theme.colors) {
+                    Surface(Modifier.fillMaxSize()) { Box(Modifier.safeDrawingPadding().imePadding()) { Content() } }
+                }
             }
         }
+    }
+
+    /** Makes what is around our own screen go with [theme]: the clock and the icons next to it, and what is behind the keyboard. */
+    private fun dress(theme: Theme) {
+        val bars = if (theme.light) SystemBarStyle.light(Color.TRANSPARENT, Color.TRANSPARENT) else SystemBarStyle.dark(Color.TRANSPARENT)
+        enableEdgeToEdge(bars, bars)
+        window.setBackgroundDrawable(ColorDrawable(theme.colors.background.toArgb()))
     }
 
     override fun onNewIntent(intent: Intent) {
@@ -86,12 +110,14 @@ class MainActivity : ComponentActivity() {
     private fun follow(intent: Intent) {
         space = intent.getStringExtra(Alerts.SPACE) ?: return
         tab = intent.getStringExtra(Alerts.TAB_ID)
+        settings = false
     }
 
     override fun onSaveInstanceState(outState: Bundle) {
         super.onSaveInstanceState(outState)
         outState.putString(Alerts.SPACE, space)
         outState.putString(Alerts.TAB_ID, tab)
+        outState.putBoolean(SETTINGS, settings)
     }
 
     override fun onStart() {
@@ -121,6 +147,7 @@ class MainActivity : ComponentActivity() {
             }
         }
         link?.let { Link(it, state as? Model.Link.On, world) }
+        if (settings) return SettingsScreen(model) { settings = false }
         if (!world.loaded && (state == Model.Link.Off || state == Model.Link.Connecting && model.problem.isNotEmpty())) return Setup(state)
         val now = space?.let { world.spaces[it] }
         if (space != null && (now != null || !world.loaded)) {
@@ -129,7 +156,7 @@ class MainActivity : ComponentActivity() {
             key(now.id) {
                 SpaceScreen(model, world, state, now, tab, { tab = null }, visible, ::unlock, { space = null }, ::open, ::openTab) { link = it }
             }
-        } else SpacesScreen(model, world, state, ::unlock, ::alerts, ::open)
+        } else SpacesScreen(model, world, state, ::unlock, ::alerts, { settings = true }, ::open)
     }
 
     private fun open(to: Space, at: Tab?) {
@@ -180,7 +207,10 @@ class MainActivity : ComponentActivity() {
         var address by remember { mutableStateOf(model.address) }
         val key = model.key
         Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp), Arrangement.spacedBy(12.dp)) {
-            Text("Connect to your Mac", style = MaterialTheme.typography.titleLarge)
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text("Connect to your Mac", Modifier.weight(1f), style = MaterialTheme.typography.titleLarge)
+                Menu("Settings" to { settings = true })
+            }
             OutlinedTextField(address, { address = it }, Modifier.fillMaxWidth(), label = { Text("user@host, or user@host:port") }, singleLine = true)
             if (key != null) {
                 Text("Add this line to ~/.ssh/authorized_keys on the Mac:")
@@ -216,5 +246,9 @@ class MainActivity : ComponentActivity() {
                     if (!signal.isCanceled) model.problem = message.toString()
                 }
             })
+    }
+
+    private companion object {
+        const val SETTINGS = "settings"
     }
 }
