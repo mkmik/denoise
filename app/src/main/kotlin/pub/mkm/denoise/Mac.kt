@@ -1,7 +1,16 @@
 package pub.mkm.denoise
 
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.async
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
@@ -37,10 +46,15 @@ class HostKeyException(val key: PublicKey, val changed: Boolean) : IOException("
 class RefusedException(message: String) : IOException(message)
 
 /** One SSH connection to the Mac. */
-class Mac private constructor(private val ssh: SshClient) {
+class Mac private constructor(private val ssh: SshClient, private val makeRoom: suspend () -> Unit) {
     companion object {
-        /** Connects and logs in. [trusted] is the host key accepted before, or null. */
-        suspend fun connect(user: String, host: String, port: Int, key: PhoneKey, trusted: PublicKey?): Mac {
+        /**
+         * Connects and logs in with the public key [blob], for which [sign] signs. [trusted] is
+         * the host key accepted before, or null. [makeRoom] closes something that is open, if it
+         * can: sshd allows only so many commands at a time (MaxSessions, 10 unless changed).
+         */
+        suspend fun connect(address: Address, blob: ByteArray, sign: (ByteArray) -> ByteArray, trusted: PublicKey?, makeRoom: suspend () -> Unit): Mac {
+            val (user, host, port) = address
             val ssh = SshClient(SshClientConfig {
                 this.host = host
                 this.port = port
@@ -60,12 +74,12 @@ class Mac private constructor(private val ssh: SshClient) {
                     is ConnectResult.AlgorithmMismatch -> throw IOException(r.message)
                     is ConnectResult.ProtocolError -> throw IOException(r.message, r.cause)
                 }
-                when (val r = ssh.authenticate(user, KeyAuth(key))) {
+                when (val r = ssh.authenticate(user, KeyAuth(blob, sign))) {
                     AuthResult.Success -> {}
                     is AuthResult.Failure -> throw RefusedException("The Mac refused this phone's key for $user. Is it in ~/.ssh/authorized_keys?")
                     is AuthResult.Error -> throw IOException(r.message, r.cause)
                 }
-                return Mac(ssh)
+                return Mac(ssh, makeRoom)
             } catch (e: Throwable) {
                 ssh.disconnect()
                 throw e
@@ -79,38 +93,80 @@ class Mac private constructor(private val ssh: SshClient) {
         fun quote(s: String) = "'${s.replace("'", "'\\''")}'"
     }
 
-    private class KeyAuth(private val key: PhoneKey) : AuthHandler {
-        override suspend fun onPublicKeysNeeded() = listOf(AuthPublicKey(PhoneKey.TYPE, key.blob))
-        override suspend fun onSignatureRequest(key: AuthPublicKey, dataToSign: ByteArray) = this.key.sign(dataToSign)
+    private class KeyAuth(private val blob: ByteArray, private val sign: (ByteArray) -> ByteArray) : AuthHandler {
+        override suspend fun onPublicKeysNeeded() = listOf(AuthPublicKey(PhoneKey.TYPE, blob))
+        override suspend fun onSignatureRequest(key: AuthPublicKey, dataToSign: ByteArray) = sign(dataToSign)
         override suspend fun onKeyboardInteractivePrompt(name: String, instruction: String, prompts: List<KeyboardInteractiveCallback.Prompt>): List<String>? = null
         override suspend fun onPasswordNeeded(): String? = null
     }
 
-    suspend fun disconnect() = ssh.disconnect()
-
-    /** Returns when the connection drops. A dead network says nothing, so ask [alive] now and then too. */
-    suspend fun dropped() {
+    /** For what has to go on when the one who asked for it is cancelled. Never cancelled itself. */
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+    private val gone = CompletableDeferred<Unit>()
+    private val watching = scope.launch(start = CoroutineStart.UNDISPATCHED) {
         ssh.disconnectedFlow.first()
+        gone.complete(Unit)
     }
 
-    /** Whether the Mac still answers. */
-    suspend fun alive(): Boolean = withTimeoutOrNull(4_000) {
-        when (ssh.ping()) {
-            is PingResult.Success -> true
-            PingResult.NotSupported -> runCatching { run("true") }.getOrNull() != null
-            else -> false
-        }
-    } ?: false
+    /** Completes when the connection drops. A dead network says nothing, so ask [alive] now and then too. */
+    val dropped: Deferred<Unit> get() = gone
 
+    suspend fun disconnect() {
+        gone.complete(Unit)
+        watching.cancel()
+        ssh.disconnect()
+    }
+
+    /** Whether the Mac answers within [millis]. */
+    suspend fun alive(millis: Long): Boolean {
+        // Apart from us, because cbssh may not let go of a ping on a dead connection.
+        val answer = scope.async {
+            runCatching {
+                when (ssh.ping()) {
+                    is PingResult.Success -> true
+                    PingResult.NotSupported -> run("true") != null
+                    else -> false
+                }
+            }.getOrDefault(false)
+        }
+        return !gone.isCompleted && withTimeoutOrNull(millis) { answer.await() } ?: false
+    }
+
+    /**
+     * Runs [command]. When the caller is cancelled in the middle of this, it still goes on to the
+     * end, and is then closed. cbssh can forget a session that it is told to cancel while it opens.
+     * The Mac's answer then looks like a mistake to it, and it hangs up the whole connection.
+     */
     private suspend fun start(command: String): SshSession {
-        val s = ssh.openSession() ?: throw IOException("The SSH connection is gone, or has too many terminals open")
+        val opening = scope.async { open(command) }
         try {
-            if (!s.requestExec(command)) throw IOException("The Mac refused to run a command")
-        } catch (e: Throwable) {
-            s.close()
+            return opening.await()
+        } catch (e: CancellationException) {
+            scope.launch { runCatching { opening.await() }.getOrNull()?.close() }
             throw e
         }
-        return s
+    }
+
+    private suspend fun open(command: String): SshSession {
+        for (i in 0 until 20) {
+            val s = ssh.openSession()
+            if (s == null) {
+                // sshd refused, or nothing is there any more. What was closed takes a moment to end.
+                if (gone.isCompleted) break
+                if (i % 5 == 0) makeRoom()
+                delay(100)
+                continue
+            }
+            try {
+                if (!s.requestExec(command)) throw IOException("The Mac refused to run a command")
+                return s
+            } catch (e: Throwable) {
+                s.close()
+                // Not ours: nobody cancels us.
+                throw if (e is CancellationException) IOException("The SSH connection is gone", e) else e
+            }
+        }
+        throw IOException(if (gone.isCompleted) "The SSH connection is gone" else "The Mac allows no more terminals at once")
     }
 
     /**
@@ -130,8 +186,8 @@ class Mac private constructor(private val ssh: SshClient) {
      * Connects to a Unix socket, on the Mac or, [via] it, on a Host.
      *
      * ponytail: runs `nc -U`, because cbssh can't open direct-streamlocal channels yet. Each
-     * one is a session, and sshd allows 10 at a time (MaxSessions). denoise needs one for
-     * dennet and one or two for the tab on screen. Replace it when cbssh can.
+     * one is a session, and sshd allows 10 at a time (MaxSessions). [Terminals] closes old ones
+     * when that is too few. Replace it when cbssh can.
      */
     suspend fun socket(path: String, via: String? = null): SshSession =
         start(if (via == null) "nc -U ${quote(path)}" else "$HOP -W ${quote(path)} -- ${quote(via)}")

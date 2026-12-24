@@ -26,12 +26,12 @@
             </intent-filter>
         </activity>
         <service
-            android:name=".AlertService"
+            android:name=".LinkService"
             android:exported="false"
             android:foregroundServiceType="specialUse">
             <property
                 android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"
-                android:value="Keeps the SSH connection to the user's own computer open, to tell them when a program there needs an answer" />
+                android:value="Keeps the SSH connection to the user's own computer open while they use other apps, and tells them when a program there needs an answer" />
         </service>
     </application>
 </manifest>

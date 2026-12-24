@@ -50,7 +50,11 @@ Coding agents run for a long time in dense. They stop when they need an answer, 
 
 **A terminal.** It opens for reading: pinch to zoom, drag to move and to scroll back. "Type here" makes it fit the phone. Above the keyboard is a row with the keys a phone lacks: Esc, Tab, Ctrl, arrows, and a few more. A text box lets you write or dictate a longer message before sending it, because typing directly into a terminal works badly with autocorrect. Tapping the terminal types straight into it. While typing, pinching changes the font size. Holding a finger on a terminal shows its text in a box, where you select and copy it as in other apps. The box has what is on the screen, so scroll there first.
 
-**Alerts.** They are off until you turn them on in the menu. Then denoise stays connected while it is closed, and shows a notification when something new needs you. Tapping it opens the tab.
+**Staying connected.** denoise stays connected while you use other apps or lock the phone. A permanent notification says so, and has a button to disconnect. After that, the last tree seen stays, with a button to connect again.
+
+**Coming back.** The tree keeps its place and its folds while a Space is on screen, and marks the Space you come back from.
+
+**Alerts.** They are off until you turn them on in the menu. Then denoise shows a notification when something new needs you. Tapping it opens the tab.
 
 ## How it works
 
@@ -73,11 +77,17 @@ flowchart LR
 
 ### Connection
 
-dennet and every den listen on Unix sockets on the Mac. denoise reaches them by running `nc -U <socket>` there, which connects the command's input and output to the socket. All of these commands share one SSH connection. sshd allows 10 of them at a time by default (`MaxSessions`), so denoise is careful with them: one for everything it asks dennet, and one for the tab on screen. A web page from the Mac takes up to three.
+dennet and every den listen on Unix sockets on the Mac. denoise reaches them by running `nc -U <socket>` there, which connects the command's input and output to the socket. All of these commands share one SSH connection. sshd allows 10 of them at a time by default (`MaxSessions`): one for everything denoise asks dennet, one for each terminal it keeps open, and one for a panel. A web page from the Mac takes up to three.
+
+The last 8 terminals you looked at stay connected, so going back to one is instant. When the Mac refuses to open one more, denoise disconnects the terminal you looked at the longest ago and tries again. That one keeps its last picture, and shows it while it connects again. A terminal that is only kept open never has the phone's size. A minute after you leave the app, denoise disconnects all terminals, because what programs write costs battery and data. The SSH connection itself, and what dennet says about your Spaces, stay.
 
 SSH is the only login. Neither dennet nor den gets a network port.
 
-denoise asks the Mac every 15 seconds whether it is still there, and right away when the phone changes network or the app is opened. When there is no answer within 4 seconds, it connects again, and keeps trying. While the app is closed and alerts are off, it doesn't try.
+denoise asks the Mac every 15 seconds whether it is still there, and right away when the phone changes network or the app is opened. When there is no answer within 10 seconds, it connects again, and keeps trying. It isn't faster than that because Tailscale needs a moment when the phone changes network, and the connection survives it. While the app is closed, it asks every 5 minutes and waits 30 seconds.
+
+`cbssh` hangs up the whole connection when a session is cancelled while it opens, which happens when you swipe past a terminal. So denoise always lets it finish, and closes the session after that.
+
+Android stops the connections of apps that are not on screen. A foreground service prevents that, at the cost of a permanent notification and some battery. It starts when denoise connects, and stops when you disconnect. Nothing runs on the Mac for it.
 
 ### State, from dennet
 
@@ -133,7 +143,9 @@ den's snapshots leave out the default colors and the palette, so the phone doesn
 
 ### Alerts
 
-Android stops the connections of closed apps to save battery. While alerts are on, denoise runs a foreground service, so Android lets it stay connected. That costs a permanent notification and some battery. Nothing runs on the Mac for it.
+denoise makes them itself, from what dennet says over the connection it keeps open. So there are none while it is not connected.
+
+**Later:** send them through Google's push service instead. Then they arrive without a connection, but something on the Mac has to send them.
 
 ### Other machines
 
@@ -145,8 +157,8 @@ Android stops the connections of closed apps to save battery. While alerts are o
 The phone's key opens a shell on your Mac. Whoever can use it can do anything you can do there.
 
 - The key is made in the Android Keystore and can't be copied off the phone.
-- Using it requires unlocking with fingerprint or screen lock. denoise asks when it starts. An unlock lasts 60 seconds, so a connection that drops later needs another one, unless you have just unlocked the phone.
-- That also goes for alerts: if the connection drops while the phone is in your pocket, denoise can't connect again by itself. It shows a notification that says so.
+- Using it requires unlocking with fingerprint or screen lock. denoise asks when it starts. An unlock lasts 60 seconds, so a connection that drops later needs another one. Unlocking the phone counts too, and denoise then connects again by itself.
+- If the connection drops while the phone is in your pocket, it stays down until then. The notification says so.
 - Host keys are checked, as described above.
 - Terminal output is untrusted. A link opens only after a tap and a question that shows the whole address, and only if it is a web or mail address. Programs can't read the clipboard.
 - A web page from the internet can't reach the Mac through denoise. Only a tab whose page is on the Mac can.

@@ -13,6 +13,8 @@ on your machine.
 - It also shows web tabs and Extension panels, and makes new tabs and Spaces.
 - It reaches the Hosts that your Mac's dennet knows.
 - It has a dark theme, and an Acme one for paper lovers. Choose in Settings.
+- It stays connected while you use other apps. A notification says so, and has
+  a button to disconnect.
 - If you turn on alerts, it tells you when a program needs an answer, also
   while it is closed.
 
@@ -41,15 +43,17 @@ Tailscale (or another VPN) and the internet work as they are. To connect
 directly over your own Wi-Fi network, Android 17 wants your permission.
 denoise offers to ask for it when it can't reach the Mac.
 
-## Alerts
+## Staying connected
 
-"Alert me when a Space needs me" in the menu keeps denoise connected while it
-is closed. This uses some battery, and Android shows a permanent notification
-for it.
+denoise stays connected until you tap Disconnect, in its notification or in the
+menu. This uses some battery.
 
 The SSH key only works for a minute after you unlock it. So if the connection
-drops while the phone is locked, denoise can't connect again by itself. It
-shows a notification, and connects when you open it.
+drops while the phone is locked, denoise can't connect again by itself. It does
+when you unlock the phone, or open denoise.
+
+"Alert me when a Space needs me" in the menu shows a notification when a
+program needs an answer. That works as long as denoise is connected.
 
 ## Updates
 

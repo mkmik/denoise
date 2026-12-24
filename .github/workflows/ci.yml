@@ -43,6 +43,10 @@ jobs:
           yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "ndk;29.0.14206865" "cmake;4.1.2" "platforms;android-37.2" "build-tools;37.0.0" > /dev/null
           echo "ANDROID_NDK_HOME=$ANDROID_HOME/ndk/29.0.14206865" >> "$GITHUB_ENV"
 
+      # The tests connect to a real one.
+      - name: Install sshd
+        run: test -x /usr/sbin/sshd || sudo apt-get install -y openssh-server
+
       - name: Test, and build the APK
         env:
           BUILD_NUMBER: ${{ github.run_number }}

@@ -30,13 +30,14 @@ class Vt(cols: Int, rows: Int, textSize: Float, colors: TerminalColors?) : AutoC
     private var ascent = 0f
     val textSize get() = paint.textSize
 
-    /** A new one each time the size changes. */
+    /** A new one each time the size changes, or after a [rest]. */
     lateinit var bitmap: Bitmap
         private set
     private lateinit var canvas: Canvas
     private var cells = IntArray(0)
     private var dirty = BooleanArray(0)
     private var redraw = true
+    private var resting = false
 
     val cursorColor = 0xff000000.toInt() or (colors?.cursor ?: 0xffffff)
 
@@ -62,11 +63,22 @@ class Vt(cols: Int, rows: Int, textSize: Float, colors: TerminalColors?) : AutoC
         check(resize(handle, cols, rows, cellW, cellH)) { "libghostty-vt: no memory" }
         this.cols = cols
         this.rows = rows
-        bitmap = Bitmap.createBitmap(cols * cellW, rows * cellH, Bitmap.Config.ARGB_8888)
-        canvas = Canvas(bitmap)
         cells = IntArray(cols * rows * 4)
         dirty = BooleanArray(rows)
+        paper()
+    }
+
+    private fun paper() {
+        bitmap = if (resting) Bitmap.createBitmap(1, 1, Bitmap.Config.ARGB_8888) else Bitmap.createBitmap(cols * cellW, rows * cellH, Bitmap.Config.ARGB_8888)
+        canvas = Canvas(bitmap)
         redraw = true
+    }
+
+    /** Stops drawing, and gives up the [bitmap]'s memory, or starts again with the next [draw]. */
+    fun rest(on: Boolean) {
+        if (handle == 0L || on == resting) return
+        resting = on
+        paper()
     }
 
     /** Clears everything, for a new snapshot. */
@@ -80,7 +92,7 @@ class Vt(cols: Int, rows: Int, textSize: Float, colors: TerminalColors?) : AutoC
 
     /** Paints the changed rows and returns how many there were. */
     fun draw(): Int {
-        if (handle == 0L) return 0
+        if (handle == 0L || resting) return 0
         cursor = render(handle, cells, dirty, redraw)
         redraw = false
         var n = 0

@@ -95,7 +95,6 @@ fun SpaceScreen(
         }
         HorizontalPager(pager, Modifier.weight(1f), key = { tabs.getOrNull(it)?.id ?: it }) { i ->
             val tab = tabs.getOrNull(i) ?: return@HorizontalPager
-            // One at a time: every connection is an SSH session, and those are few.
             val active = visible && pager.settledPage == i
             when {
                 tab.web != null -> WebTab(on, world, tab)
