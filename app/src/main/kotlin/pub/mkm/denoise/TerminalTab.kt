@@ -117,7 +117,8 @@ fun TerminalTab(model: Model, connection: Connection, on: Link.On?, world: World
     val keys = remember(screen) { Keys(screen::send) { screen.vt } }
     BackHandler(typing) { typing = false }
     Column(Modifier.fillMaxSize()) {
-        Box(Modifier.weight(1f).fillMaxWidth().onSizeChanged { room = it }) {
+        // The padding comes before the size is taken, so that [fit] counts only the cells inside it.
+        Box(Modifier.weight(1f).fillMaxWidth().padding(2.dp).onSizeChanged { room = it }) {
             if (typing) AndroidView({ KeyView(it, keys).also { v -> keys.view = v } }, Modifier.size(1.dp))
             Picture(model, screen, typing, textSize, openUrl) { if (typing) keys.view?.show() }
             // Over an old picture, says only what is wrong: the new one is on its way.
