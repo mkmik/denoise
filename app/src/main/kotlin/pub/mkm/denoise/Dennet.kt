@@ -40,6 +40,9 @@ data class Space(
     val collapsed: Boolean = false,
     val workingDir: String = "",
     val archived: Boolean = false,
+    val tags: List<String> = emptyList(),
+    /** Such as its PR and its ticket. Not shown: pasting one finds the Space. */
+    val links: List<String> = emptyList(),
 ) : Obj {
     val label get() = title.ifEmpty { name }
 }
@@ -175,6 +178,13 @@ class World(private val lists: Map<String, Map<String, Obj>> = emptyMap()) {
         return ""
     }
 
+    /** The titles of the Spaces above [space], as "a / b". */
+    fun path(space: Space): String {
+        val seen = mutableSetOf(space.id)
+        return generateSequence(spaces["${space.ns}/${space.parent}"]) { spaces["${it.ns}/${it.parent}"] }
+            .takeWhile { seen.add(it.id) }.map { it.label }.toList().asReversed().joinToString(" / ")
+    }
+
     /** One line of the Space tree. A [gathered] one is a second copy of a Space that lives elsewhere. */
     data class Row(val space: Space, val depth: Int, val title: String, val parents: Boolean, val open: Boolean, val key: String, val gathered: Boolean = false)
 
@@ -235,6 +245,7 @@ class World(private val lists: Map<String, Map<String, Obj>> = emptyMap()) {
                     s.optString("title"), s.optString("subtitle"),
                     s.optJSONArray("badges").objects().map { Badge(it.optString("text"), it.optString("tone")) },
                     s.optString("state"), s.optBoolean("collapsed"), s.optString("workingDir"), s.optBoolean("archived"),
+                    s.optJSONArray("tags").strings(), o.links,
                 )
             },
             "surfaces" to { o ->
@@ -260,6 +271,10 @@ class World(private val lists: Map<String, Map<String, Obj>> = emptyMap()) {
         )
 
         private val JSONObject.spec get() = optJSONObject("spec") ?: JSONObject()
+        private val JSONObject.links: List<String> get() {
+            val notes = getJSONObject("metadata").optJSONObject("annotations") ?: return emptyList()
+            return notes.keys().asSequence().filter { it.startsWith("link.den.mkm.pub/") }.map { notes.optString(it).trim() }.filter { it.isNotEmpty() }.toList()
+        }
         private val JSONObject.name get() = getJSONObject("metadata").getString("name")
         private val JSONObject.ns get() = getJSONObject("metadata").optString("namespace")
     }

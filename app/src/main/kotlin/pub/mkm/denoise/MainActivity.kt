@@ -230,7 +230,10 @@ class MainActivity : ComponentActivity() {
                     }, { openTab(here.connection, it) }) { link = it }
                 }
             }
-            else -> SpacesScreen(model, all, tree, last, { seek.also { seek = false } }, ::unlock, ::alerts, { settings = true }, { editing = it.id }, ::open)
+            else -> SpacesScreen(model, all, tree, last, { seek.also { seek = false } }, ::unlock, ::alerts, { settings = true }, { editing = it.id }, ::open) { on, to ->
+                open(on, to, null)
+                seek = true
+            }
         }
     }
 

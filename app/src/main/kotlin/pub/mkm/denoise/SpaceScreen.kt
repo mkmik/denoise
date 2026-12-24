@@ -42,6 +42,7 @@ fun SpaceScreen(
     var renaming by remember { mutableStateOf<Obj?>(null) }
     val pager = rememberPagerState { tabs.size }
     BackHandler(onBack = back)
+    LaunchedEffect(visible) { if (visible) model.visit("${connection.id} ${space.id}") }
     val window = LocalView.current
     DisposableEffect(window) { onDispose { window.closeKeyboard() } }
     asking?.let { kind ->
