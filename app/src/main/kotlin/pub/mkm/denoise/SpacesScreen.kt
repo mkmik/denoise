@@ -64,24 +64,25 @@ fun Pill(text: String, color: Color) = Text(
     color, style = MaterialTheme.typography.labelSmall, maxLines = 1, overflow = TextOverflow.Ellipsis,
 )
 
-/** A line at the top while the connection is down, or when something went wrong. */
+/** A line with something to know, and a button to do something about it. */
 @Composable
-fun Banner(model: Model, link: Model.Link, unlock: () -> Unit) {
-    val text = when (link) {
-        is Model.Link.On -> model.problem
-        Model.Link.Locked -> "Not connected. Unlock the phone's key to connect."
-        Model.Link.Connecting -> "Connecting… What you see may be old. ${model.problem}"
-        Model.Link.Off -> "Not connected. ${model.problem}"
-    }
-    if (text.isEmpty()) return
-    Row(Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surfaceVariant).padding(horizontal = 12.dp, vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-        Text(text, Modifier.weight(1f), style = MaterialTheme.typography.bodySmall)
-        when (link) {
-            Model.Link.Locked -> TextButton(unlock) { Text("Unlock") }
-            Model.Link.Off -> TextButton({ model.connect(model.address) }) { Text("Connect") }
-            is Model.Link.On -> TextButton({ model.problem = "" }) { Text("OK") }
-            else -> {}
-        }
+fun Banner(text: String, button: String?, onClick: () -> Unit) = Row(
+    Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surfaceVariant).heightIn(min = 40.dp).padding(horizontal = 12.dp, vertical = 4.dp),
+    verticalAlignment = Alignment.CenterVertically,
+) {
+    Text(text, Modifier.weight(1f), style = MaterialTheme.typography.bodySmall)
+    if (button != null) TextButton(onClick) { Text(button) }
+}
+
+/** What there is to know about a [connection] that is down, or where something went wrong. [details] shows its settings. */
+@Composable
+fun Banner(connection: Connection, link: Link, unlock: () -> Unit, details: () -> Unit) {
+    val problem = connection.problem
+    when (link) {
+        is Link.On -> if (problem.isNotEmpty()) Banner(problem, "OK") { connection.problem = "" }
+        Link.Locked -> Banner("Not connected. Unlock the phone's key to connect.", "Unlock", unlock)
+        Link.Connecting -> Banner("Connecting… What you see may be old. $problem", null) {}
+        Link.Off -> if (problem.isEmpty()) Banner("Not connected.", "Connect", connection::connect) else Banner("Not connected. $problem", "Details", details)
     }
 }
 
@@ -118,65 +119,107 @@ fun Ask(title: String, label: String, optional: Boolean = false, onClose: () -> 
     )
 }
 
+/** A connection as it is now. */
+class Seen(val connection: Connection, val world: World, val link: Link) {
+    /** Names [space] among those of all connections. */
+    fun place(space: Space) = "${connection.id} ${space.id}"
+}
+
 /** One line of the Spaces screen. */
 private sealed interface Line {
     val key: String
 
     data class Title(override val key: String, val text: String) : Line
     data class Note(override val key: String, val text: String) : Line
-    data class Needy(val need: World.Need) : Line {
-        override val key get() = "need ${need.space.id} ${need.tab?.id}"
+    class Machine(val on: Seen, val open: Boolean) : Line {
+        override val key get() = "machine ${on.connection.id}"
     }
 
-    data class Branch(val row: World.Row) : Line {
-        override val key get() = row.key
+    class State(val on: Seen) : Line {
+        override val key get() = "state ${on.connection.id}"
+    }
+
+    class Needy(val on: Seen, val need: World.Need) : Line {
+        override val key get() = "need ${on.place(need.space)} ${need.tab?.id}"
+    }
+
+    class Branch(val on: Seen, val row: World.Row) : Line {
+        override val key get() = "${on.connection.id} ${row.key}"
     }
 }
 
-private fun lines(world: World, isOpen: (Space) -> Boolean): List<Line> = buildList {
-    val needs = world.needsYou()
+/** With [several] connections, each has its own part, which can be folded too. */
+private fun lines(all: List<Seen>, several: Boolean, folds: Map<String, Boolean>): List<Line> = buildList {
+    val needs = all.flatMap { on -> on.world.needsYou().map { Line.Needy(on, it) } }.sortedByDescending { it.need.urgency }
     if (needs.isNotEmpty()) {
         add(Line.Title("needs", "Needs you"))
-        needs.mapTo(this) { Line.Needy(it) }
-        add(Line.Title("spaces", "All Spaces"))
+        addAll(needs)
+        if (!several) add(Line.Title("spaces", "All Spaces"))
     }
-    world.rows(null, isOpen).mapTo(this) { Line.Branch(it) }
-    for (host in world.hosts.keys) {
-        add(Line.Title("host $host", host))
-        if (world.hasSpaces(host)) world.rows(host, isOpen).mapTo(this) { Line.Branch(it) }
-        else add(Line.Note("wait $host", "Not reached yet"))
+    for (on in all) {
+        val id = on.connection.id
+        if (several) {
+            val open = folds["machine $id"] ?: true
+            add(Line.Machine(on, open))
+            // One unlock is for all, so that is said once, at the top.
+            if (on.link != Link.Locked && (on.link !is Link.On || on.connection.problem.isNotEmpty())) add(Line.State(on))
+            if (!open) continue
+        }
+        val world = on.world
+        if (!world.loaded) {
+            if (on.link is Link.On) add(Line.Note("loading $id", "Loading…"))
+            continue
+        }
+        fun rows(host: String?) = world.rows(host) { folds[on.place(it)] ?: !it.collapsed }.mapTo(this) { Line.Branch(on, it) }
+        rows(null)
+        for (host in world.hosts.keys) {
+            add(Line.Title("host $id $host", if (several) "${on.connection.label} › $host" else host))
+            if (world.hasSpaces(host)) rows(host) else add(Line.Note("wait $id $host", "Not reached yet"))
+        }
     }
 }
 
 /**
- * The Space tree, below what needs the user. [place] is how far it is scrolled, and [folds] what
- * is folded only here: the Mac's tree stays as it is. [last] is the id of the Space to mark, the
- * one the user comes back from. [seek] says, once, whether to scroll to it.
+ * The Space trees of all connections, below what needs the user. [place] is how far it is
+ * scrolled, and [folds] what is folded only here: a Mac's tree stays as it is. [last] is the
+ * [Seen.place] of the Space to mark, the one the user comes back from. [seek] says, once,
+ * whether to scroll to it.
  */
 @Composable
 fun SpacesScreen(
-    model: Model, world: World, link: Model.Link, place: LazyListState, folds: MutableMap<String, Boolean>, last: String?, seek: () -> Boolean,
-    unlock: () -> Unit, setAlerts: (Boolean) -> Unit, settings: () -> Unit, open: (Space, Tab?) -> Unit,
+    model: Model, all: List<Seen>, place: LazyListState, folds: MutableMap<String, Boolean>, last: String?, seek: () -> Boolean,
+    unlock: () -> Unit, setAlerts: (Boolean) -> Unit, settings: () -> Unit, details: (Connection) -> Unit, open: (Connection, Space, Tab?) -> Unit,
 ) {
-    var asking by remember { mutableStateOf(false) }
-    if (asking) Ask("New Space", "Title", onClose = { asking = false }) { title -> model.act { on -> open(on.dennet.newSpace(model.world.value, null, title), null) } }
+    val shown = all.filter { it.connection.saved.on }
+    val several = shown.size > 1
+    val only = shown.singleOrNull()
+    var asking by remember { mutableStateOf<Connection?>(null) }
+    asking?.let { on ->
+        Ask(if (several) "New Space on ${on.label}" else "New Space", "Title", onClose = { asking = null }) { title ->
+            on.act { link -> open(on, link.dennet.newSpace(on.world.value, null, title), null) }
+        }
+    }
 
     Column(Modifier.fillMaxSize()) {
         Row(Modifier.fillMaxWidth().padding(start = 16.dp), verticalAlignment = Alignment.CenterVertically) {
             Text("Spaces", Modifier.weight(1f).semantics { heading() }, style = MaterialTheme.typography.titleLarge)
             Menu(
-                "New Space…" to { asking = true },
-                (if (model.alerts) "Stop alerts" else "Alert me when a Space needs me") to { setAlerts(!model.alerts) },
-                "Settings" to settings,
-                "Disconnect" to model::disconnect,
+                *listOfNotNull<Pair<String, () -> Unit>>(
+                    only?.let { "New Space…" to { asking = it.connection } },
+                    (if (model.alerts) "Stop alerts" else "Alert me when a Space needs me") to { setAlerts(!model.alerts) },
+                    "Settings" to settings,
+                    if (shown.any { it.link != Link.Off }) "Disconnect" to model::pause else "Connect" to model::connect,
+                ).toTypedArray(),
             )
         }
-        Banner(model, link, unlock)
-        if (!world.loaded) {
-            if (link is Model.Link.On) Text("Loading…", Modifier.padding(16.dp))
-            return
+        if (model.problem.isNotEmpty()) Banner(model.problem, "OK") { model.problem = "" }
+        val locked = shown.filter { it.link == Link.Locked }
+        when {
+            shown.isEmpty() -> Banner("All connections are switched off.", "Settings", settings)
+            only != null -> Banner(only.connection, only.link, unlock) { details(only.connection) }
+            locked.isNotEmpty() -> Banner("Unlock the phone's key to connect to ${locked.joinToString { it.connection.label }}.", "Unlock", unlock)
         }
-        val lines = lines(world) { folds[it.id] ?: !it.collapsed }
+        val lines = lines(shown, several, folds)
         LaunchedEffect(Unit) {
             if (!seek()) return@LaunchedEffect
             val seen = snapshotFlow { place.layoutInfo.visibleItemsInfo }.first { it.isNotEmpty() }
@@ -189,18 +232,42 @@ fun SpacesScreen(
                 when (line) {
                     is Line.Title -> Header(line.text)
                     is Line.Note -> Text(line.text, Modifier.padding(horizontal = 16.dp, vertical = 8.dp), style = MaterialTheme.typography.bodySmall)
-                    is Line.Needy -> NeedCard(world, line.need, line.leadsTo(last)) { open(line.need.space, line.need.tab) }
-                    is Line.Branch -> Branch(world, line.row, line.leadsTo(last), { folds[line.row.space.id] = !line.row.open }) { open(line.row.space, null) }
+                    is Line.Machine -> Machine(line.on, line.open, { folds[line.key] = !line.open }, { asking = line.on.connection }) { details(line.on.connection) }
+                    is Line.State -> Banner(line.on.connection, line.on.link, unlock) { details(line.on.connection) }
+                    is Line.Needy -> NeedCard(line.on.world, line.need, line.on.connection.label.takeIf { several }, line.leadsTo(last)) {
+                        open(line.on.connection, line.need.space, line.need.tab)
+                    }
+                    is Line.Branch -> Branch(line.on.world, line.row, line.leadsTo(last), { folds[line.on.place(line.row.space)] = !line.row.open }) {
+                        open(line.on.connection, line.row.space, null)
+                    }
                 }
             }
         }
     }
 }
 
-private fun Line.leadsTo(space: String?) = when (this) {
-    is Line.Needy -> need.space.id == space
-    is Line.Branch -> row.space.id == space
+private fun Line.leadsTo(place: String?) = when (this) {
+    is Line.Needy -> on.place(need.space) == place
+    is Line.Branch -> on.place(row.space) == place
     else -> false
+}
+
+/** The top of one connection's part of the list. */
+@Composable
+private fun Machine(on: Seen, open: Boolean, fold: () -> Unit, newSpace: () -> Unit, details: () -> Unit) = Row(
+    Modifier.fillMaxWidth().padding(top = 12.dp).clickable(onClickLabel = if (open) "Fold" else "Unfold", onClick = fold).padding(start = 16.dp),
+    verticalAlignment = Alignment.CenterVertically,
+) {
+    Text(
+        "${if (open) "▾" else "▸"} ${on.connection.label}", Modifier.weight(1f).semantics { heading() },
+        MaterialTheme.colorScheme.primary, style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis,
+    )
+    val connection = on.connection
+    Menu(
+        "New Space…" to newSpace,
+        "Connection…" to details,
+        if (on.link == Link.Off) "Connect" to connection::connect else "Disconnect" to connection::pause,
+    )
 }
 
 @Composable
@@ -210,7 +277,7 @@ fun Header(text: String) = Text(
 )
 
 @Composable
-private fun NeedCard(world: World, need: World.Need, marked: Boolean, onClick: () -> Unit) = Card(
+private fun NeedCard(world: World, need: World.Need, machine: String?, marked: Boolean, onClick: () -> Unit) = Card(
     onClick, Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 4.dp).semantics { selected = marked },
     colors = if (marked) CardDefaults.cardColors(MaterialTheme.colorScheme.secondaryContainer) else CardDefaults.cardColors(),
 ) {
@@ -219,7 +286,8 @@ private fun NeedCard(world: World, need: World.Need, marked: Boolean, onClick: (
         Column(Modifier.weight(1f)) {
             Text(need.space.label, style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
             Text(need.message.ifEmpty { NEED_WORDS[need.dot].orEmpty() }, style = MaterialTheme.typography.bodyMedium, maxLines = 3, overflow = TextOverflow.Ellipsis)
-            if (need.tab != null) Text(world.title(need.tab), color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodySmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            val where = listOfNotNull(machine, need.tab?.let(world::title)).joinToString(" · ")
+            if (where.isNotEmpty()) Text(where, color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodySmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
     }
 }

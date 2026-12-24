@@ -33,6 +33,15 @@ class RecentTest {
     }
 
     @Test
+    fun clearsSome() {
+        for (n in listOf("1 a", "2 a", "1 b")) get(n)
+        assertEquals(listOf("1 a", "1 b"), recent.list { it.startsWith("1 ") }.map { it.name })
+        recent.clear { it.startsWith("1 ") }
+        assertEquals(listOf("1 a", "1 b"), dropped)
+        assertEquals(listOf("2 a"), recent.list().map { it.name })
+    }
+
+    @Test
     fun clears() {
         get("a").busy = true
         get("b")

@@ -38,17 +38,17 @@ private enum class New(val title: String, val label: String) {
 /** One Space: its tabs, side by side. [wanted] is the id of the tab to show, until it is shown. */
 @Composable
 fun SpaceScreen(
-    model: Model, world: World, link: Model.Link, space: Space, wanted: String?, shown: () -> Unit, visible: Boolean,
-    unlock: () -> Unit, back: () -> Unit, open: (Space, Tab?) -> Unit, openTab: (String) -> Unit, openUrl: (String) -> Unit,
+    model: Model, connection: Connection, world: World, link: Link, space: Space, wanted: String?, shown: () -> Unit, visible: Boolean,
+    unlock: () -> Unit, details: () -> Unit, back: () -> Unit, open: (Space, Tab?) -> Unit, openTab: (String) -> Unit, openUrl: (String) -> Unit,
 ) {
     val tabs = world.tabs(space)
-    val on = link as? Model.Link.On
+    val on = link as? Link.On
     var asking by remember { mutableStateOf<New?>(null) }
     BackHandler(onBack = back)
     asking?.let { kind ->
         Ask(kind.title, kind.label, optional = kind == New.TERMINAL, onClose = { asking = null }) { text ->
-            model.act { on ->
-                val now = model.world.value
+            connection.act { on ->
+                val now = connection.world.value
                 when (kind) {
                     New.TERMINAL -> openTab(on.dennet.newTerminal(now, space, text, on.home))
                     New.WEB -> openTab(on.dennet.newWeb(now, space, if ("://" in text) text else "https://$text"))
@@ -64,7 +64,7 @@ fun SpaceScreen(
             Dot(world.dot(space))
             Menu(*New.entries.map { kind -> "${kind.title}…" to { asking = kind } }.toTypedArray())
         }
-        Banner(model, link, unlock)
+        Banner(connection, link, unlock, details)
         if (tabs.isEmpty()) {
             Column(Modifier.fillMaxSize().padding(24.dp), Arrangement.spacedBy(12.dp), Alignment.CenterHorizontally) {
                 Text("This Space has no tabs.")
@@ -99,7 +99,7 @@ fun SpaceScreen(
             when {
                 tab.web != null -> WebTab(on, world, tab)
                 tab.extension.isNotEmpty() -> PanelTab(on, world, tab, active, openTab, openUrl)
-                else -> TerminalTab(model, on, world, tab, active, openUrl)
+                else -> TerminalTab(model, connection, on, world, tab, active, openUrl)
             }
         }
     }

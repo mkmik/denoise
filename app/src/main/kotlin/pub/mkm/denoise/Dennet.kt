@@ -190,6 +190,7 @@ class World(private val lists: Map<String, Map<String, Obj>> = emptyMap()) {
     data class Need(val space: Space, val tab: Tab?, val dot: String, val message: String) {
         /** Changes when there is something new to tell. */
         val key get() = "${space.id} ${tab?.id} $dot $message"
+        val urgency get() = URGENCY.indexOf(dot)
     }
 
     /** What is blocked, failed, or done and not looked at yet, the most urgent first. */
@@ -199,7 +200,7 @@ class World(private val lists: Map<String, Map<String, Obj>> = emptyMap()) {
             Need(space, tab, p.dot, p.msg.ifEmpty { p.title })
         }
         tabs.ifEmpty { if (space.state in NEEDS) listOf(Need(space, null, space.state, space.subtitle)) else emptyList() }
-    }.sortedByDescending { URGENCY.indexOf(it.dot) }
+    }.sortedByDescending { it.urgency }
 
     companion object {
         const val LOCAL = "*"

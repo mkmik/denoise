@@ -1,6 +1,7 @@
 package pub.mkm.denoise
 
 import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -14,6 +15,7 @@ import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.RadioButton
+import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -23,11 +25,12 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 
 /** The app's settings. A choice counts at once, so there is nothing to save. */
 @Composable
-fun SettingsScreen(model: Model, back: () -> Unit) {
+fun SettingsScreen(model: Model, all: List<Seen>, edit: (Connection?) -> Unit, back: () -> Unit) {
     BackHandler(onBack = back)
     Column(Modifier.fillMaxSize()) {
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
@@ -35,6 +38,9 @@ fun SettingsScreen(model: Model, back: () -> Unit) {
             Text("Settings", Modifier.semantics { heading() }, style = MaterialTheme.typography.titleLarge)
         }
         Column(Modifier.verticalScroll(rememberScrollState())) {
+            Header("Connections")
+            for (one in all) ConnectionRow(one, { model.save(one.connection.saved.copy(on = it)) }) { edit(one.connection) }
+            TextButton({ edit(null) }, Modifier.padding(horizontal = 4.dp)) { Text("Add a connection…") }
             Header("Theme")
             Column(Modifier.selectableGroup()) {
                 for (theme in Theme.entries) Row(
@@ -48,4 +54,19 @@ fun SettingsScreen(model: Model, back: () -> Unit) {
             }
         }
     }
+}
+
+@Composable
+private fun ConnectionRow(one: Seen, switch: (Boolean) -> Unit, edit: () -> Unit) = Row(
+    Modifier.fillMaxWidth().clickable(onClickLabel = "Change", onClick = edit).heightIn(min = 56.dp).padding(horizontal = 16.dp, vertical = 4.dp),
+    Arrangement.spacedBy(12.dp), Alignment.CenterVertically,
+) {
+    val saved = one.connection.saved
+    Column(Modifier.weight(1f)) {
+        Text(saved.label, style = MaterialTheme.typography.bodyLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        for (text in listOf(saved.address, if (saved.on) words(one.link) else "Switched off")) Text(
+            text, color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodySmall, maxLines = 1, overflow = TextOverflow.Ellipsis,
+        )
+    }
+    Switch(saved.on, switch, Modifier.semantics { contentDescription = "Use ${saved.label}" })
 }

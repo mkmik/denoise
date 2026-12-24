@@ -11,7 +11,8 @@ on your machine.
 - Terminals open for reading and keep their size on the Mac. "Type here" makes
   them fit the phone. Hold a finger on one to select and copy its text.
 - It also shows web tabs and Extension panels, and makes new tabs and Spaces.
-- It reaches the Hosts that your Mac's dennet knows.
+- It connects to several machines at the same time, each with its own part of
+  the list. It also reaches the Hosts that their dennets know.
 - It has a dark theme, and an Acme one for paper lovers. Choose in Settings.
 - It stays connected while you use other apps. A notification says so, and has
   a button to disconnect.
@@ -42,6 +43,15 @@ It needs Android 17 or later, and a Mac with Remote Login (sshd) on.
 Tailscale (or another VPN) and the internet work as they are. To connect
 directly over your own Wi-Fi network, Android 17 wants your permission.
 denoise offers to ask for it when it can't reach the Mac.
+
+## More machines
+
+Settings has a list of connections. Add one the same way as the first. All of
+them use the same key, so the new machine needs the same line in its
+`~/.ssh/authorized_keys`, and runs its own dennet.
+
+A connection that you switch off there keeps its settings, but denoise doesn't
+connect to it or show its Spaces.
 
 ## Staying connected
 

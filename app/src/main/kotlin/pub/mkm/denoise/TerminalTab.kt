@@ -79,10 +79,10 @@ import kotlinx.coroutines.delay
  * happens to the others.
  */
 @Composable
-fun TerminalTab(model: Model, on: Model.Link.On?, world: World, tab: Tab, active: Boolean, openUrl: (String) -> Unit) {
+fun TerminalTab(model: Model, connection: Connection, on: Link.On?, world: World, tab: Tab, active: Boolean, openUrl: (String) -> Unit) {
     val session = world.session(tab)
     val via = world.ssh(tab.ns)
-    val screen = remember(tab.id) { model.terminals.get(tab.id) }
+    val screen = remember(tab.id) { model.terminals.get(connection.id, tab.id) }
     DisposableEffect(screen) {
         screen.show(true)
         onDispose {
@@ -104,7 +104,7 @@ fun TerminalTab(model: Model, on: Model.Link.On?, world: World, tab: Tab, active
     LaunchedEffect(on, session?.socket, session?.running, typing, active, room == IntSize.Zero) {
         if (!active) return@LaunchedEffect screen.leave()
         // Now it is the last one used.
-        model.terminals.get(tab.id)
+        model.terminals.get(connection.id, tab.id)
         if (on != null && room != IntSize.Zero && session?.running == true) {
             screen.open(Screen.Wish(on.mac, session.socket, session.pid, via, typing)) { latestFit }
         }
