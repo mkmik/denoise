@@ -27,6 +27,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawingPadding
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
@@ -42,6 +43,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -58,6 +60,12 @@ class MainActivity : ComponentActivity() {
     /** The Space on screen, or null for the tree. */
     private var space by mutableStateOf<String?>(null)
 
+    /** The Space that was on screen last, to find it in the tree again. */
+    private var last by mutableStateOf<String?>(null)
+
+    /** Whether the user got to [last] by another way than the tree, which may have to scroll there. */
+    private var seek = false
+
     /** The tab to show next in [space]. */
     private var tab by mutableStateOf<String?>(null)
     private var link by mutableStateOf<String?>(null)
@@ -67,6 +75,8 @@ class MainActivity : ComponentActivity() {
     private val askAlerts = registerForActivityResult(RequestPermission()) { granted ->
         if (granted) alerts(true) else model.problem = "Android doesn't let denoise show notifications. You can change that in Settings."
     }
+    // Once it may, the notification that says we are connected has to be posted again.
+    private val askNotes = registerForActivityResult(RequestPermission()) { granted -> if (granted && model.link.value != Model.Link.Off) LinkService.start(this) }
     private val askLocal = registerForActivityResult(RequestPermission()) { granted -> if (granted) model.connect(model.address) }
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -75,10 +85,10 @@ class MainActivity : ComponentActivity() {
         if (savedInstanceState == null) follow(intent)
         else {
             space = savedInstanceState.getString(Alerts.SPACE)
+            last = savedInstanceState.getString(LAST)
             tab = savedInstanceState.getString(Alerts.TAB_ID)
             settings = savedInstanceState.getBoolean(SETTINGS)
         }
-        if (model.alerts) startForegroundService(Intent(this, AlertService::class.java))
         setContent {
             val theme = model.theme
             LaunchedEffect(theme) { dress(theme) }
@@ -111,12 +121,14 @@ class MainActivity : ComponentActivity() {
         space = intent.getStringExtra(Alerts.SPACE) ?: return
         tab = intent.getStringExtra(Alerts.TAB_ID)
         settings = false
+        seek = true
     }
 
     override fun onSaveInstanceState(outState: Bundle) {
         super.onSaveInstanceState(outState)
         outState.putString(Alerts.SPACE, space)
         outState.putString(Alerts.TAB_ID, tab)
+        outState.putString(LAST, last)
         outState.putBoolean(SETTINGS, settings)
     }
 
@@ -146,6 +158,13 @@ class MainActivity : ComponentActivity() {
                 unlock()
             }
         }
+        LaunchedEffect(state is Model.Link.On) {
+            if (state is Model.Link.On && !mayNotify() && model.mayAsk()) askNotes.launch(Manifest.permission.POST_NOTIFICATIONS)
+        }
+        LaunchedEffect(space) { space?.let { last = it } }
+        // Out here, the tree keeps its place and its folds while a Space is on screen.
+        val tree = rememberLazyListState()
+        val folds = remember { mutableStateMapOf<String, Boolean>() }
         link?.let { Link(it, state as? Model.Link.On, world) }
         if (settings) return SettingsScreen(model) { settings = false }
         if (!world.loaded && (state == Model.Link.Off || state == Model.Link.Connecting && model.problem.isNotEmpty())) return Setup(state)
@@ -154,9 +173,12 @@ class MainActivity : ComponentActivity() {
             if (now == null) return Column { Banner(model, state, ::unlock) }
             // Keeps no state from one Space to the next.
             key(now.id) {
-                SpaceScreen(model, world, state, now, tab, { tab = null }, visible, ::unlock, { space = null }, ::open, ::openTab) { link = it }
+                SpaceScreen(model, world, state, now, tab, { tab = null }, visible, ::unlock, { space = null }, { to, at ->
+                    open(to, at)
+                    seek = true
+                }, ::openTab) { link = it }
             }
-        } else SpacesScreen(model, world, state, ::unlock, ::alerts, { settings = true }, ::open)
+        } else SpacesScreen(model, world, state, tree, folds, last, { seek.also { seek = false } }, ::unlock, ::alerts, { settings = true }, ::open)
     }
 
     private fun open(to: Space, at: Tab?) {
@@ -166,18 +188,19 @@ class MainActivity : ComponentActivity() {
 
     private fun openTab(id: String) {
         // A tab that was just made isn't in the world yet. It is in the Space on screen.
-        model.world.value.tabs[id]?.let { space = "${it.ns}/${it.space}" }
+        model.world.value.tabs[id]?.let {
+            space = "${it.ns}/${it.space}"
+            seek = true
+        }
         tab = id
     }
 
     private fun alerts(on: Boolean) {
-        if (on && checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) {
-            return askAlerts.launch(Manifest.permission.POST_NOTIFICATIONS)
-        }
+        if (on && !mayNotify()) return askAlerts.launch(Manifest.permission.POST_NOTIFICATIONS)
         model.switchAlerts(on)
-        val service = Intent(this, AlertService::class.java)
-        if (on) startForegroundService(service) else stopService(service)
     }
+
+    private fun mayNotify() = checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED
 
     /** Asks before opening a link: what a program writes in a terminal is not to be trusted. */
     @Composable
@@ -250,5 +273,6 @@ class MainActivity : ComponentActivity() {
 
     private companion object {
         const val SETTINGS = "settings"
+        const val LAST = "last"
     }
 }

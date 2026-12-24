@@ -1,7 +1,10 @@
 package pub.mkm.denoise
 
 import android.app.Application
+import android.content.BroadcastReceiver
 import android.content.Context
+import android.content.Intent
+import android.content.IntentFilter
 import android.net.ConnectivityManager
 import android.net.Network
 import android.util.Log
@@ -14,7 +17,6 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
-import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.async
 import kotlinx.coroutines.channels.Channel
@@ -22,9 +24,11 @@ import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.selects.select
 import kotlinx.coroutines.withContext
@@ -98,6 +102,8 @@ class Model(private val context: Context) {
 
     fun choose(theme: Theme) {
         this.theme = theme
+        // They have the old one's colors.
+        terminals.clear()
         prefs.edit { putString(THEME, theme.name) }
     }
 
@@ -115,6 +121,7 @@ class Model(private val context: Context) {
 
     val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     private var connection: Job? = null
+    val terminals = Terminals(scope, { theme.terminal })
 
     /** Something changed that makes it worth looking at the connection now. */
     private val kicks = Channel<Unit>(Channel.CONFLATED)
@@ -128,8 +135,30 @@ class Model(private val context: Context) {
                 kicks.trySend(Unit)
             }
         })
+        // Unlocking the phone also unlocks the key, so a connection that dropped can come back at once.
+        context.registerReceiver(object : BroadcastReceiver() {
+            override fun onReceive(context: Context, intent: Intent) {
+                kicks.trySend(Unit)
+            }
+        }, IntentFilter(Intent.ACTION_USER_PRESENT), Context.RECEIVER_NOT_EXPORTED)
         scope.launch {
             visible.collect { if (it) kicks.trySend(Unit) }
+        }
+        scope.launch {
+            // What programs write costs battery and data. Whoever is back within a minute finds everything as it was.
+            visible.collectLatest {
+                if (!it) {
+                    delay(60_000)
+                    terminals.disconnect()
+                }
+            }
+        }
+        scope.launch {
+            link.collect { if (it !is Link.On) terminals.disconnect() }
+        }
+        // Android only lets an app start this while it is on screen.
+        scope.launch {
+            combine(link, visible) { l, v -> v && (l is Link.On || l == Link.Connecting) }.distinctUntilChanged().collect { if (it) LinkService.start(context) }
         }
         Alerts.start(context, this)
         val saved = Address.parse(address)
@@ -145,6 +174,9 @@ class Model(private val context: Context) {
             problem = "Can't make a key. The phone needs a screen lock. (${e.message})"
         }
     }
+
+    /** Whether to ask to show notifications, to say that denoise is connected. Only once. */
+    fun mayAsk(): Boolean = !prefs.getBoolean(ASKED, false).also { prefs.edit { putBoolean(ASKED, true) } }
 
     fun switchAlerts(on: Boolean) {
         alerts = on
@@ -167,12 +199,12 @@ class Model(private val context: Context) {
     }
 
     fun connect(to: String) {
-        val (user, host, port) = Address.parse(to) ?: run {
+        val where = Address.parse(to) ?: run {
             problem = "Write the address as user@host"
             return
         }
         val key = key ?: return
-        if (to != address) world.value = World()
+        if (to != address) forget()
         address = to
         val old = connection
         connection = scope.launch {
@@ -182,14 +214,14 @@ class Model(private val context: Context) {
             unreachable = false
             problem = ""
             try {
-                stayConnected { Mac.connect(user, host, port, key, trusted(to)) }
+                stayConnected { Mac.connect(where, key.blob, key::sign, trusted(to)) { withContext(Dispatchers.Main) { terminals.makeRoom() } } }
             } catch (e: HostKeyException) {
                 val print = KeyFingerprint.sha256(e.key.encoded)
                 if (e.changed) {
                     problem = "The Mac's host key changed. It is now $print. Someone may be pretending to be your Mac, so denoise won't connect."
                 } else {
                     untrusted = e.key
-                    problem = "First connection to $host. Its ${e.key.type} host key is $print. Is that your Mac?"
+                    problem = "First connection to ${where.host}. Its ${e.key.type} host key is $print. Is that your Mac?"
                 }
             } catch (e: RefusedException) {
                 problem = e.message!!
@@ -199,10 +231,21 @@ class Model(private val context: Context) {
         }
     }
 
+    /** Disconnects, and goes back to the setup screen. */
     fun disconnect() {
+        pause()
+        forget()
+    }
+
+    /** Disconnects until the user wants to connect again. What was there stays on screen. */
+    fun pause() {
         connection?.cancel()
-        world.value = World()
         problem = ""
+    }
+
+    private fun forget() {
+        world.value = World()
+        terminals.clear()
     }
 
     /** Connects, and connects again whenever the connection drops. Ends only when trying again is no use. */
@@ -211,7 +254,11 @@ class Model(private val context: Context) {
         while (true) {
             while (!unlockedOnce || key!!.locked) {
                 link.value = Link.Locked
-                unlocks.receive()
+                // After a kick, look again: the user may have unlocked the phone, and the key with it.
+                select {
+                    unlocks.onReceive { }
+                    kicks.onReceive { }
+                }
             }
             link.value = Link.Connecting
             var mac: Mac? = null
@@ -231,38 +278,62 @@ class Model(private val context: Context) {
                 unreachable = mac == null
             } finally {
                 link.value = Link.Connecting
-                withContext(NonCancellable) { mac?.disconnect() }
+                // Nobody waits for this. It can take long when the network is dead.
+                mac?.let {
+                    scope.launch(Dispatchers.IO) {
+                        runCatching { it.disconnect() }.onFailure { e -> Log.w(TAG, "disconnect", e) }
+                    }
+                }
             }
-            // With the app closed and no alerts to give, there is no point in trying until it opens.
-            if (!visible.value && !alerts) kicks.receive()
-            else withTimeoutOrNull(pause) { kicks.receive() }
+            withTimeoutOrNull(pause) { kicks.receive() }
             pause = (pause * 2).coerceAtMost(if (visible.value) 15_000 else 120_000)
         }
     }
 
     /** Follows dennet through [mac] until the connection is gone. */
-    private suspend fun use(mac: Mac, onGood: () -> Unit) = coroutineScope {
-        val home = async { mac.run("sh -c 'echo \"\$HOME\"'").orEmpty() }
-        val path = mac.run(Dennet.PROBE)?.takeIf { it.startsWith("/") } ?: throw IOException("dennet is not running on the Mac")
-        Dennet(SshSockets { mac.socket(path) }).use { dennet ->
-            dennet.hello()
-            link.value = Link.On(mac, dennet, home.await())
+    private suspend fun use(mac: Mac, onGood: () -> Unit) {
+        var dennet: Dennet? = null
+        var work: Job? = null
+        try {
+            val home = withTimeoutOrNull(20_000) {
+                coroutineScope {
+                    val home = async { mac.run("sh -c 'echo \"\$HOME\"'").orEmpty() }
+                    val path = mac.run(Dennet.PROBE)?.takeIf { it.startsWith("/") } ?: throw IOException("dennet is not running on the Mac")
+                    dennet = Dennet(SshSockets { mac.socket(path) }).also { it.hello() }
+                    home.await()
+                }
+            } ?: throw IOException("dennet doesn't answer")
+            link.value = Link.On(mac, dennet!!, home)
             problem = ""
             onGood()
-            val work = launch { follow(dennet) }
-            val drop = launch { mac.dropped() }
+            work = scope.launch { follow(dennet) }
             do {
                 withTimeoutOrNull(if (visible.value) 15_000L else 300_000L) {
                     select {
-                        drop.onJoin { }
+                        mac.dropped.onAwait { }
                         kicks.onReceive { }
                     }
                 }
-            } while (drop.isActive && mac.alive())
+            } while (answers(mac))
             Log.i(TAG, "connection lost")
-            drop.cancel()
-            work.cancel()
+        } finally {
+            // Nobody waits for these either, so that the next connection can start.
+            work?.cancel()
+            dennet?.let { scope.launch(Dispatchers.IO) { it.close() } }
         }
+    }
+
+    /**
+     * Whether the Mac still answers. Doesn't give up too soon: when the phone changes network,
+     * Tailscale needs a moment, and then the connection still works.
+     */
+    private suspend fun answers(mac: Mac): Boolean {
+        repeat(3) {
+            if (mac.alive(10_000)) return true
+            // Someone is waiting, or it is no use.
+            if (visible.value || mac.dropped.isCompleted) return false
+        }
+        return false
     }
 
     private suspend fun follow(dennet: Dennet): Unit = coroutineScope {
@@ -270,7 +341,7 @@ class Model(private val context: Context) {
             while (true) {
                 var pause = 2_000L
                 try {
-                    dennet.watch(resource, host) { list -> world.update { it.with("${host ?: World.LOCAL}/$resource", list) } }
+                    dennet.watch(resource, host) { list -> if (isActive) world.update { it.with("${host ?: World.LOCAL}/$resource", list) } }
                 } catch (e: CancellationException) {
                     throw e
                 } catch (e: Exception) {
@@ -309,5 +380,6 @@ class Model(private val context: Context) {
         const val ALERTS = "alerts"
         const val FONT = "font"
         const val THEME = "theme"
+        const val ASKED = "asked"
     }
 }

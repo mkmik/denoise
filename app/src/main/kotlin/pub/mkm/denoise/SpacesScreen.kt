@@ -12,11 +12,12 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.LazyListScope
+import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Card
+import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.MaterialTheme
@@ -24,19 +25,22 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import kotlinx.coroutines.flow.first
 
 /** The color of a dot or a badge, by dense's names and its panels' names for them. */
 @Composable
@@ -114,11 +118,46 @@ fun Ask(title: String, label: String, optional: Boolean = false, onClose: () -> 
     )
 }
 
-/** The Space tree, below what needs the user. */
+/** One line of the Spaces screen. */
+private sealed interface Line {
+    val key: String
+
+    data class Title(override val key: String, val text: String) : Line
+    data class Note(override val key: String, val text: String) : Line
+    data class Needy(val need: World.Need) : Line {
+        override val key get() = "need ${need.space.id} ${need.tab?.id}"
+    }
+
+    data class Branch(val row: World.Row) : Line {
+        override val key get() = row.key
+    }
+}
+
+private fun lines(world: World, isOpen: (Space) -> Boolean): List<Line> = buildList {
+    val needs = world.needsYou()
+    if (needs.isNotEmpty()) {
+        add(Line.Title("needs", "Needs you"))
+        needs.mapTo(this) { Line.Needy(it) }
+        add(Line.Title("spaces", "All Spaces"))
+    }
+    world.rows(null, isOpen).mapTo(this) { Line.Branch(it) }
+    for (host in world.hosts.keys) {
+        add(Line.Title("host $host", host))
+        if (world.hasSpaces(host)) world.rows(host, isOpen).mapTo(this) { Line.Branch(it) }
+        else add(Line.Note("wait $host", "Not reached yet"))
+    }
+}
+
+/**
+ * The Space tree, below what needs the user. [place] is how far it is scrolled, and [folds] what
+ * is folded only here: the Mac's tree stays as it is. [last] is the id of the Space to mark, the
+ * one the user comes back from. [seek] says, once, whether to scroll to it.
+ */
 @Composable
-fun SpacesScreen(model: Model, world: World, link: Model.Link, unlock: () -> Unit, setAlerts: (Boolean) -> Unit, settings: () -> Unit, open: (Space, Tab?) -> Unit) {
-    // Folding here is only for the phone: the Mac's tree stays as it is.
-    val folds = remember { mutableStateMapOf<String, Boolean>() }
+fun SpacesScreen(
+    model: Model, world: World, link: Model.Link, place: LazyListState, folds: MutableMap<String, Boolean>, last: String?, seek: () -> Boolean,
+    unlock: () -> Unit, setAlerts: (Boolean) -> Unit, settings: () -> Unit, open: (Space, Tab?) -> Unit,
+) {
     var asking by remember { mutableStateOf(false) }
     if (asking) Ask("New Space", "Title", onClose = { asking = false }) { title -> model.act { on -> open(on.dennet.newSpace(model.world.value, null, title), null) } }
 
@@ -137,22 +176,31 @@ fun SpacesScreen(model: Model, world: World, link: Model.Link, unlock: () -> Uni
             if (link is Model.Link.On) Text("Loading…", Modifier.padding(16.dp))
             return
         }
-        val isOpen = { s: Space -> folds[s.id] ?: !s.collapsed }
-        val needs = remember(world) { world.needsYou() }
-        LazyColumn(Modifier.fillMaxSize()) {
-            if (needs.isNotEmpty()) {
-                item("needs") { Header("Needs you") }
-                items(needs, { "need ${it.space.id} ${it.tab?.id}" }) { NeedCard(world, it) { open(it.space, it.tab) } }
-                item("spaces") { Header("All Spaces") }
-            }
-            tree(world, world.rows(null, isOpen), folds, open)
-            for (host in world.hosts.keys) {
-                item("host $host") { Header(host) }
-                if (world.hasSpaces(host)) tree(world, world.rows(host, isOpen), folds, open)
-                else item("wait $host") { Text("Not reached yet", Modifier.padding(horizontal = 16.dp, vertical = 8.dp), style = MaterialTheme.typography.bodySmall) }
+        val lines = lines(world) { folds[it.id] ?: !it.collapsed }
+        LaunchedEffect(Unit) {
+            if (!seek()) return@LaunchedEffect
+            val seen = snapshotFlow { place.layoutInfo.visibleItemsInfo }.first { it.isNotEmpty() }
+            if (seen.any { line -> lines.getOrNull(line.index)?.let { it.leadsTo(last) } == true }) return@LaunchedEffect
+            val at = lines.indexOfFirst { it is Line.Branch && it.leadsTo(last) }
+            if (at >= 0) place.scrollToItem((at - 3).coerceAtLeast(0))
+        }
+        LazyColumn(Modifier.fillMaxSize(), place) {
+            items(lines, { it.key }, { it::class }) { line ->
+                when (line) {
+                    is Line.Title -> Header(line.text)
+                    is Line.Note -> Text(line.text, Modifier.padding(horizontal = 16.dp, vertical = 8.dp), style = MaterialTheme.typography.bodySmall)
+                    is Line.Needy -> NeedCard(world, line.need, line.leadsTo(last)) { open(line.need.space, line.need.tab) }
+                    is Line.Branch -> Branch(world, line.row, line.leadsTo(last), { folds[line.row.space.id] = !line.row.open }) { open(line.row.space, null) }
+                }
             }
         }
     }
+}
+
+private fun Line.leadsTo(space: String?) = when (this) {
+    is Line.Needy -> need.space.id == space
+    is Line.Branch -> row.space.id == space
+    else -> false
 }
 
 @Composable
@@ -162,7 +210,10 @@ fun Header(text: String) = Text(
 )
 
 @Composable
-private fun NeedCard(world: World, need: World.Need, onClick: () -> Unit) = Card(onClick, Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 4.dp)) {
+private fun NeedCard(world: World, need: World.Need, marked: Boolean, onClick: () -> Unit) = Card(
+    onClick, Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 4.dp).semantics { selected = marked },
+    colors = if (marked) CardDefaults.cardColors(MaterialTheme.colorScheme.secondaryContainer) else CardDefaults.cardColors(),
+) {
     Row(Modifier.padding(12.dp), Arrangement.spacedBy(8.dp), Alignment.CenterVertically) {
         Dot(need.dot)
         Column(Modifier.weight(1f)) {
@@ -173,13 +224,15 @@ private fun NeedCard(world: World, need: World.Need, onClick: () -> Unit) = Card
     }
 }
 
-private fun LazyListScope.tree(world: World, rows: List<World.Row>, folds: MutableMap<String, Boolean>, open: (Space, Tab?) -> Unit) = items(rows, { it.key }) { row ->
+@Composable
+private fun Branch(world: World, row: World.Row, marked: Boolean, fold: () -> Unit, onClick: () -> Unit) {
     val space = row.space
     Row(
-        Modifier.fillMaxWidth().clickable { open(space, null) }.heightIn(min = 48.dp).padding(start = (row.depth * 16).dp, end = 12.dp),
+        Modifier.fillMaxWidth().background(if (marked) MaterialTheme.colorScheme.secondaryContainer else Color.Transparent)
+            .semantics { selected = marked }.clickable(onClick = onClick).heightIn(min = 48.dp).padding(start = (row.depth * 16).dp, end = 12.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        if (row.parents) TextButton({ folds[space.id] = !row.open }, Modifier.semantics { contentDescription = "${if (row.open) "Fold" else "Unfold"} ${row.title}" }) { Text(if (row.open) "▾" else "▸", style = MaterialTheme.typography.titleLarge) }
+        if (row.parents) TextButton(fold, Modifier.semantics { contentDescription = "${if (row.open) "Fold" else "Unfold"} ${row.title}" }) { Text(if (row.open) "▾" else "▸", style = MaterialTheme.typography.titleLarge) }
         else Box(Modifier.size(58.dp, 1.dp))
         Column(Modifier.weight(1f)) {
             Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {

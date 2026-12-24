@@ -4,7 +4,6 @@ import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
 import android.text.InputType
-import android.util.Log
 import android.view.KeyEvent
 import android.view.View
 import android.view.accessibility.AccessibilityManager
@@ -13,6 +12,7 @@ import android.view.inputmethod.EditorInfo
 import android.view.inputmethod.InputMethodManager
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.Orientation
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.gestures.rememberScrollableState
@@ -50,7 +50,6 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
-import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clipToBounds
@@ -72,168 +71,27 @@ import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
-import kotlinx.coroutines.CancellationException
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.NonCancellable
-import kotlinx.coroutines.channels.Channel
-import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
-import kotlinx.coroutines.flow.channelFlow
-import kotlinx.coroutines.flow.flowOn
-import kotlinx.coroutines.launch
-import kotlinx.coroutines.withContext
-import kotlinx.coroutines.withTimeoutOrNull
-import org.json.JSONObject
-import java.io.IOException
-import kotlin.math.sqrt
-
-/** What the phone's screen has room for. */
-private data class Fit(val cols: Int, val rows: Int, val textSize: Float)
-
-/** A den's terminal, kept up to date while [follow] runs. */
-private class Screen(private val colors: TerminalColors?) : AutoCloseable {
-    var vt by mutableStateOf<Vt?>(null)
-        private set
-
-    /** Goes up when the picture changes: it is drawn into the same bitmap. */
-    var drawn by mutableIntStateOf(0)
-        private set
-    var attached by mutableStateOf(false)
-        private set
-    var atBottom by mutableStateOf(true)
-        private set
-
-    private val out = Channel<ByteArray>(Channel.UNLIMITED)
-    private val changed = Channel<Unit>(Channel.CONFLATED)
-    private var fit: Fit? = null
-
-    /** Whether den says what size the terminal has. A den started before it did that doesn't. */
-    private var tellsSize = true
-
-    /** Shows the den until it hangs up. With [fit] we can type, and it takes that size. */
-    suspend fun follow(mac: Mac, session: Session, via: String?, fit: Fit?) = coroutineScope {
-        this@Screen.fit = fit
-        // Typed into an earlier connection: the user saw it go nowhere.
-        while (out.tryReceive().isSuccess) { }
-        mac.socket(session.socket, via).use { s ->
-            s.write(Den.attach(fit?.cols ?: 80, fit?.rows ?: 24, typing = fit != null))
-            val writing = launch { for (frame in out) s.write(frame) }
-            // Conflated: at most one draw per screen frame, however fast the output comes.
-            val drawing = launch {
-                for (x in changed) {
-                    withFrameNanos { }
-                    vt?.draw()
-                    atBottom = vt?.atBottom ?: true
-                    drawn++
-                }
-            }
-            try {
-                // The snapshot only makes sense at the right size, which comes after it.
-                val held = mutableListOf<Den.Frame>()
-                var sized = false
-                channelFlow {
-                    val frames = Den.Reader { s.stdout.receiveCatching().getOrNull() }
-                    while (true) send(frames.next() ?: break)
-                }.flowOn(Dispatchers.Default).collect { f ->
-                    when (f.type) {
-                        Den.SNAPSHOT, Den.OUTPUT -> if (sized) show(f) else held += f
-                        Den.EVENT -> {
-                            val e = JSONObject(String(f.payload))
-                            tellsSize = e.has("cols")
-                            when {
-                                tellsSize -> layout(e.getInt("cols"), e.getInt("rows"))
-                                sized -> {}
-                                fit != null -> layout(fit.cols, fit.rows)
-                                else -> mac.size(session.pid, via).let { (cols, rows) -> layout(cols, rows) }
-                            }
-                            sized = true
-                            held.forEach(::show)
-                            held.clear()
-                            attached = true
-                        }
-                    }
-                    changed.trySend(Unit)
-                }
-            } finally {
-                attached = false
-                writing.cancel()
-                drawing.cancel()
-                // Gives the size back to the Mac at once.
-                withContext(NonCancellable) {
-                    withTimeoutOrNull(500) { runCatching { s.write(Den.frame(Den.DETACH)) } }
-                }
-            }
-        }
-    }
-
-    private fun show(f: Den.Frame) {
-        val vt = vt ?: return
-        if (f.payload.size < Den.OFFSET_LEN) throw IOException("den sent a short frame")
-        if (f.type == Den.SNAPSHOT) vt.reset()
-        vt.write(f.payload, Den.OFFSET_LEN)
-    }
-
-    private fun layout(cols: Int, rows: Int) {
-        if (cols !in 1..1000 || rows !in 1..1000) throw IOException("The terminal is $cols×$rows")
-        // Android refuses to draw bitmaps over 100 MB, or wider than 16384 pixels.
-        val most = minOf(sqrt(25e6f / (cols * rows)), 20_000f / cols).coerceAtLeast(2f)
-        val textSize = minOf(fit?.textSize ?: READING_TEXT, most)
-        vt?.layout(cols, rows, textSize) ?: run { vt = Vt(cols, rows, textSize, colors) }
-    }
-
-    /** The phone's own size changed while typing. */
-    fun resize(fit: Fit) {
-        if (!attached || fit == this.fit) return
-        this.fit = fit
-        out.trySend(Den.frame(Den.RESIZE, Den.size(fit.cols, fit.rows)))
-        if (!tellsSize) {
-            layout(fit.cols, fit.rows)
-            changed.trySend(Unit)
-        }
-    }
-
-    fun send(bytes: ByteArray) {
-        if (!attached || bytes.isEmpty()) return
-        out.trySend(Den.frame(Den.INPUT, bytes))
-        toBottom()
-    }
-
-    fun toBottom() {
-        vt?.toBottom()
-        changed.trySend(Unit)
-    }
-
-    /** Scrolls by [lines], up when negative, with the finger on cell x, y. */
-    fun scroll(lines: Int, x: Int, y: Int) {
-        val vt = vt ?: return
-        val bytes = vt.scroll(lines, x, y, typing = attached && fit != null)
-        if (bytes == null) changed.trySend(Unit) else if (bytes.isNotEmpty()) out.trySend(Den.frame(Den.INPUT, bytes))
-    }
-
-    override fun close() {
-        vt?.close()
-        vt = null
-    }
-
-    private companion object {
-        /** Sharp enough to zoom into. */
-        const val READING_TEXT = 26f
-    }
-}
 
 /**
  * A terminal tab. It starts out reading: the terminal keeps the size it has on the Mac. Typing
- * makes it fit the phone. It is connected only while [active], which means on screen.
+ * makes it fit the phone. [active] means that the user is looking at it; see [Terminals] for what
+ * happens to the others.
  */
 @Composable
 fun TerminalTab(model: Model, on: Model.Link.On?, world: World, tab: Tab, active: Boolean, openUrl: (String) -> Unit) {
     val session = world.session(tab)
     val via = world.ssh(tab.ns)
-    // The settings are on another screen, so the theme can't change while this one is there.
-    val screen = remember { Screen(model.theme.terminal) }
-    DisposableEffect(screen) { onDispose { screen.close() } }
+    val screen = remember(tab.id) { model.terminals.get(tab.id) }
+    DisposableEffect(screen) {
+        screen.show(true)
+        onDispose {
+            screen.leave()
+            screen.show(false)
+        }
+    }
+    LaunchedEffect(screen) { screen.paint() }
     var typing by rememberSaveable { mutableStateOf(false) }
-    var note by remember { mutableStateOf("Opening…") }
     var room by remember { mutableStateOf(IntSize.Zero) }
     val density = LocalDensity.current
     val textSize = with(density) { model.font.sp.toPx() }
@@ -244,25 +102,11 @@ fun TerminalTab(model: Model, on: Model.Link.On?, world: World, tab: Tab, active
     val latestFit by rememberUpdatedState(fit)
 
     LaunchedEffect(on, session?.socket, session?.running, typing, active, room == IntSize.Zero) {
-        if (!active || on == null || room == IntSize.Zero) return@LaunchedEffect
-        if (session?.running != true) {
-            note = if (session == null) "This terminal is gone" else "This terminal is not running (${session.phase})"
-            return@LaunchedEffect
-        }
-        note = "Opening…"
-        // The keyboard slides in when typing starts. Wait for it, rather than resize twice.
-        if (typing) delay(300)
-        while (true) {
-            try {
-                screen.follow(on.mac, session, via, if (typing) latestFit else null)
-                note = "The terminal hung up. Trying again…"
-            } catch (e: CancellationException) {
-                throw e
-            } catch (e: Exception) {
-                Log.w(TAG, "terminal", e)
-                note = e.message ?: e.toString()
-            }
-            delay(2_000)
+        if (!active) return@LaunchedEffect screen.leave()
+        // Now it is the last one used.
+        model.terminals.get(tab.id)
+        if (on != null && room != IntSize.Zero && session?.running == true) {
+            screen.open(Screen.Wish(on.mac, session.socket, session.pid, via, typing)) { latestFit }
         }
     }
     LaunchedEffect(fit, typing, screen.attached) {
@@ -276,7 +120,17 @@ fun TerminalTab(model: Model, on: Model.Link.On?, world: World, tab: Tab, active
         Box(Modifier.weight(1f).fillMaxWidth().onSizeChanged { room = it }) {
             if (typing) AndroidView({ KeyView(it, keys).also { v -> keys.view = v } }, Modifier.size(1.dp))
             Picture(model, screen, typing, textSize, openUrl) { if (typing) keys.view?.show() }
-            if (!screen.attached) Text(note, Modifier.align(Alignment.Center).padding(16.dp), style = MaterialTheme.typography.bodyMedium)
+            // Over an old picture, says only what is wrong: the new one is on its way.
+            val note = when {
+                session == null -> "This terminal is gone"
+                !session.running -> "This terminal is not running (${session.phase})"
+                screen.attached -> ""
+                else -> screen.problem.ifEmpty { if (screen.vt == null) "Opening…" else "" }
+            }
+            if (note.isNotEmpty()) Text(
+                note, Modifier.align(if (screen.vt == null) Alignment.Center else Alignment.TopCenter).background(MaterialTheme.colorScheme.surfaceVariant).padding(12.dp),
+                style = MaterialTheme.typography.bodyMedium,
+            )
             if (!screen.atBottom) FilledTonalButton(screen::toBottom, Modifier.align(Alignment.BottomEnd).padding(8.dp)) { Text("↓ Newest") }
         }
         if (typing) TypingBar(keys, screen.attached) { typing = false }

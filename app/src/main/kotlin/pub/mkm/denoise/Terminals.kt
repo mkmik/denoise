@@ -1,0 +1,283 @@
+package pub.mkm.denoise
+
+import android.util.Log
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.withFrameNanos
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.cancelAndJoin
+import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.channelFlow
+import kotlinx.coroutines.flow.flowOn
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
+import org.json.JSONObject
+import java.io.IOException
+import kotlin.math.sqrt
+
+/** Things by name, with the least recently used first. Has [max], or more when none [mayGo]. */
+class Recent<T : Any>(private val max: Int, private val mayGo: (T) -> Boolean, private val drop: (T) -> Unit) {
+    private val all = LinkedHashMap<String, T>(16, 0.75f, true)
+
+    fun get(name: String, make: () -> T): T {
+        all[name]?.let { return it }
+        val new = make()
+        all[name] = new
+        for ((old, thing) in all.toList()) {
+            if (all.size <= max) break
+            if (thing === new || !mayGo(thing)) continue
+            all.remove(old)
+            drop(thing)
+        }
+        return new
+    }
+
+    fun list(): List<T> = all.values.toList()
+
+    fun clear() {
+        val old = list()
+        all.clear()
+        old.forEach(drop)
+    }
+}
+
+/**
+ * The terminals looked at last. They stay connected, so that going back to one is instant. One
+ * that had to be disconnected keeps its picture, and shows it until it is connected again.
+ */
+class Terminals(private val scope: CoroutineScope, private val colors: () -> TerminalColors?) {
+    private val screens = Recent<Screen>(MAX, { !it.shown }, { it.close() })
+
+    /** The terminal of the tab with this id. */
+    fun get(tab: String): Screen = screens.get(tab) { Screen(colors(), scope) }
+
+    /** Disconnects the one that was looked at the longest ago. */
+    fun makeRoom() {
+        screens.list().firstOrNull { it.connected && !it.front }?.disconnect()
+    }
+
+    fun disconnect() = screens.list().forEach { it.disconnect() }
+    fun clear() = screens.clear()
+
+    private companion object {
+        /** With dennet and a panel or a command, just within the 10 that sshd allows. */
+        const val MAX = 8
+    }
+}
+
+/** What the phone's screen has room for. */
+data class Fit(val cols: Int, val rows: Int, val textSize: Float)
+
+/** A den's terminal. Everything runs on the main thread. */
+class Screen(private val colors: TerminalColors?, private val scope: CoroutineScope) : AutoCloseable {
+    /** What to connect to: a den's socket and process, on the Mac or [via] it. When [typing], the terminal gets our size. */
+    data class Wish(val mac: Mac, val socket: String, val pid: Int, val via: String?, val typing: Boolean)
+
+    var vt by mutableStateOf<Vt?>(null)
+        private set
+
+    /** Goes up when the picture changes: it is drawn into the same bitmap. */
+    var drawn by mutableIntStateOf(0)
+        private set
+    var attached by mutableStateOf(false)
+        private set
+    var atBottom by mutableStateOf(true)
+        private set
+
+    /** Why it doesn't connect, or empty. */
+    var problem by mutableStateOf("")
+        private set
+
+    /** Whether the user is looking at it. */
+    var front = false
+        private set
+
+    /** How many places have its picture on screen. Two are side by side during a swipe, but only one is in [front]. */
+    private var showing = 0
+    val shown get() = showing > 0
+
+    private var wish: Wish? = null
+    private var job: Job? = null
+    val connected get() = job?.isActive == true
+
+    private val out = Channel<ByteArray>(Channel.UNLIMITED)
+    private val changed = Channel<Unit>(Channel.CONFLATED)
+
+    /** The size we asked for while typing, or null. */
+    private var fit: Fit? = null
+
+    /** Whether den says what size the terminal has. A den started before it did that doesn't. */
+    private var tellsSize = true
+
+    /** Connects, and stays connected. [fit] is asked for the size when [Wish.typing]. */
+    fun open(wish: Wish, fit: () -> Fit) {
+        front = true
+        connect(wish, fit)
+    }
+
+    /** The user looks at something else. It stays connected, but the Mac gets its size back. */
+    fun leave() {
+        front = false
+        wish?.takeIf { connected && it.typing }?.let { w -> connect(w.copy(typing = false)) { throw IllegalStateException() } }
+    }
+
+    fun disconnect() {
+        job?.cancel()
+        problem = ""
+    }
+
+    private fun connect(new: Wish, fit: () -> Fit) {
+        if (connected && new == wish) return
+        val old = job
+        wish = new
+        problem = ""
+        job = scope.launch {
+            // One after the other: the old one still gives the size back.
+            old?.cancelAndJoin()
+            // The keyboard slides in when typing starts. Wait for it, rather than resize twice.
+            if (new.typing) delay(300)
+            while (true) {
+                problem = try {
+                    follow(new, if (new.typing) fit() else null)
+                    "The terminal hung up. Trying again…"
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (e: Exception) {
+                    Log.w(TAG, "terminal", e)
+                    e.message ?: e.toString()
+                }
+                if (!front) break
+                delay(2_000)
+            }
+        }
+    }
+
+    /** Draws what changes, while it is on screen. */
+    suspend fun paint() {
+        // Conflated: at most one draw per screen frame, however fast the output comes.
+        for (x in changed) {
+            withFrameNanos { }
+            vt?.draw()
+            atBottom = vt?.atBottom ?: true
+            drawn++
+        }
+    }
+
+    /** Whether to have a picture. It takes many megabytes, so only while it can be on screen. */
+    fun show(on: Boolean) {
+        showing += if (on) 1 else -1
+        vt?.rest(!shown)
+        if (on) vt?.draw()
+    }
+
+    /** Shows the den until it hangs up. */
+    private suspend fun follow(w: Wish, fit: Fit?) = coroutineScope {
+        this@Screen.fit = fit
+        // Typed into an earlier connection: the user saw it go nowhere.
+        while (out.tryReceive().isSuccess) { }
+        w.mac.socket(w.socket, w.via).use { s ->
+            s.write(Den.attach(fit?.cols ?: 80, fit?.rows ?: 24, typing = fit != null))
+            val writing = launch { for (frame in out) s.write(frame) }
+            try {
+                // The snapshot only makes sense at the right size, which comes after it.
+                val held = mutableListOf<Den.Frame>()
+                var sized = false
+                channelFlow {
+                    val frames = Den.Reader { s.stdout.receiveCatching().getOrNull() }
+                    while (true) send(frames.next() ?: break)
+                }.flowOn(Dispatchers.Default).collect { f ->
+                    when (f.type) {
+                        Den.SNAPSHOT, Den.OUTPUT -> if (sized) take(f) else held += f
+                        Den.EVENT -> {
+                            val e = JSONObject(String(f.payload))
+                            tellsSize = e.has("cols")
+                            when {
+                                tellsSize -> layout(e.getInt("cols"), e.getInt("rows"))
+                                sized -> {}
+                                fit != null -> layout(fit.cols, fit.rows)
+                                else -> w.mac.size(w.pid, w.via).let { (cols, rows) -> layout(cols, rows) }
+                            }
+                            sized = true
+                            held.forEach(::take)
+                            held.clear()
+                            attached = true
+                            problem = ""
+                        }
+                    }
+                    changed.trySend(Unit)
+                }
+            } finally {
+                attached = false
+                writing.cancel()
+                // Gives the size back to the Mac at once.
+                withContext(NonCancellable) {
+                    withTimeoutOrNull(500) { runCatching { s.write(Den.frame(Den.DETACH)) } }
+                }
+            }
+        }
+    }
+
+    private fun take(f: Den.Frame) {
+        val vt = vt ?: return
+        if (f.payload.size < Den.OFFSET_LEN) throw IOException("den sent a short frame")
+        if (f.type == Den.SNAPSHOT) vt.reset()
+        vt.write(f.payload, Den.OFFSET_LEN)
+    }
+
+    private fun layout(cols: Int, rows: Int) {
+        if (cols !in 1..1000 || rows !in 1..1000) throw IOException("The terminal is $cols×$rows")
+        // Android refuses to draw bitmaps over 100 MB, or wider than 16384 pixels.
+        val most = minOf(sqrt(25e6f / (cols * rows)), 20_000f / cols).coerceAtLeast(2f)
+        val textSize = minOf(fit?.textSize ?: READING_TEXT, most)
+        vt?.layout(cols, rows, textSize) ?: run { vt = Vt(cols, rows, textSize, colors).also { it.rest(!shown) } }
+    }
+
+    /** The phone's own size changed while typing. */
+    fun resize(fit: Fit) {
+        if (!attached || this.fit == null || fit == this.fit) return
+        this.fit = fit
+        out.trySend(Den.frame(Den.RESIZE, Den.size(fit.cols, fit.rows)))
+        if (!tellsSize) {
+            layout(fit.cols, fit.rows)
+            changed.trySend(Unit)
+        }
+    }
+
+    fun send(bytes: ByteArray) {
+        if (!attached || bytes.isEmpty()) return
+        out.trySend(Den.frame(Den.INPUT, bytes))
+        toBottom()
+    }
+
+    fun toBottom() {
+        vt?.toBottom()
+        changed.trySend(Unit)
+    }
+
+    /** Scrolls by [lines], up when negative, with the finger on cell x, y. */
+    fun scroll(lines: Int, x: Int, y: Int) {
+        val vt = vt ?: return
+        val bytes = vt.scroll(lines, x, y, typing = attached && fit != null)
+        if (bytes == null) changed.trySend(Unit) else if (bytes.isNotEmpty()) out.trySend(Den.frame(Den.INPUT, bytes))
+    }
+
+    override fun close() {
+        disconnect()
+        vt?.close()
+        vt = null
+    }
+
+    private companion object {
+        /** Sharp enough to zoom into. */
+        const val READING_TEXT = 26f
+    }
+}
