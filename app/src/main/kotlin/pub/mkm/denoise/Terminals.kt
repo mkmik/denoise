@@ -41,11 +41,11 @@ class Recent<T : Any>(private val max: Int, private val mayGo: (T) -> Boolean, p
         return new
     }
 
-    fun list(): List<T> = all.values.toList()
+    fun list(which: (String) -> Boolean = { true }): List<T> = all.filterKeys(which).values.toList()
 
-    fun clear() {
-        val old = list()
-        all.clear()
+    fun clear(which: (String) -> Boolean = { true }) {
+        val old = list(which)
+        all.keys.removeIf(which)
         old.forEach(drop)
     }
 }
@@ -57,19 +57,22 @@ class Recent<T : Any>(private val max: Int, private val mayGo: (T) -> Boolean, p
 class Terminals(private val scope: CoroutineScope, private val colors: () -> TerminalColors?) {
     private val screens = Recent<Screen>(MAX, { !it.shown }, { it.close() })
 
-    /** The terminal of the tab with this id. */
-    fun get(tab: String): Screen = screens.get(tab) { Screen(colors(), scope) }
+    /** The terminal of the tab with id [tab] on the [connection] with that id. */
+    fun get(connection: String, tab: String): Screen = screens.get("$connection $tab") { Screen(colors(), scope) }
 
-    /** Disconnects the one that was looked at the longest ago. */
-    fun makeRoom() {
-        screens.list().firstOrNull { it.connected && !it.front }?.disconnect()
+    /** Disconnects the one of [connection] that was looked at the longest ago. */
+    fun makeRoom(connection: String) {
+        screens.list(of(connection)).firstOrNull { it.connected && !it.front }?.disconnect()
     }
 
-    fun disconnect() = screens.list().forEach { it.disconnect() }
-    fun clear() = screens.clear()
+    /** All of them, or those of one [connection]. */
+    fun disconnect(connection: String? = null) = screens.list(of(connection)).forEach { it.disconnect() }
+    fun clear(connection: String? = null) = screens.clear(of(connection))
+
+    private fun of(connection: String?): (String) -> Boolean = { connection == null || it.startsWith("$connection ") }
 
     private companion object {
-        /** With dennet and a panel or a command, just within the 10 that sshd allows. */
+        /** On one Mac, with dennet and a panel or a command, just within the 10 that sshd allows. */
         const val MAX = 8
     }
 }

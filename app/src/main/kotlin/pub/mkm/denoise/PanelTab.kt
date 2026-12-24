@@ -119,7 +119,7 @@ private class PanelState(private val surface: String, val act: (Panel.Click) -> 
 
 /** A tab that an Extension draws. */
 @Composable
-fun PanelTab(on: Model.Link.On?, world: World, tab: Tab, active: Boolean, openTab: (String) -> Unit, openUrl: (String) -> Unit) {
+fun PanelTab(on: Link.On?, world: World, tab: Tab, active: Boolean, openTab: (String) -> Unit, openUrl: (String) -> Unit) {
     val context = LocalContext.current
     val endpoint = world.extensions["${tab.ns}/${tab.extension}"]?.endpoint
     val via = world.ssh(tab.ns)

@@ -135,7 +135,7 @@ private class Tunnel(private val mac: Mac, private val via: String?, page: Uri) 
 /** A tab with a web page. */
 @SuppressLint("SetJavaScriptEnabled")
 @Composable
-fun WebTab(on: Model.Link.On?, world: World, tab: Tab) {
+fun WebTab(on: Link.On?, world: World, tab: Tab) {
     val web = tab.web ?: return
     val page = Uri.parse(web.url)
     val local = web.html.isEmpty() && (page.scheme == "file" || isLocal(page.host))

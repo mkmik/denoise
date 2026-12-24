@@ -11,8 +11,8 @@ import kotlinx.coroutines.cancel
 import kotlinx.coroutines.launch
 
 /**
- * Keeps the process, and with it the connection, alive while the app is closed. Shows how the
- * connection is doing, and a button to end it. Stops by itself when there is none to keep.
+ * Keeps the process, and with it the connections, alive while the app is closed. Shows how they
+ * are doing, and a button to end them. Stops by itself when there is none to keep.
  */
 class LinkService : Service() {
     private val scope = MainScope()
@@ -29,9 +29,9 @@ class LinkService : Service() {
         if (!watching) {
             watching = true
             scope.launch {
-                model.link.collect {
+                model.links.collect { links ->
                     // Not when it was started again in the meantime: Android wants to see the notification then.
-                    if (it == Model.Link.Off) stopSelf(latest)
+                    if (links.values.all { it == Link.Off }) stopSelf(latest)
                     else getSystemService(NotificationManager::class.java).notify(NOTE, Alerts.staying(this@LinkService, model))
                 }
             }

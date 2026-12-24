@@ -18,7 +18,8 @@ object Alerts {
     private const val STAYING = "staying"
     private const val LOCKED = "locked"
 
-    /** Extra of the intent that opens a Space: its id. */
+    /** Extras of the intent that opens a Space: its id, and that of its connection. */
+    const val CONNECTION = "connection"
     const val SPACE = "space"
     const val TAB_ID = "tab"
 
@@ -27,26 +28,36 @@ object Alerts {
         manager.createNotificationChannel(NotificationChannel(NEEDS, "Needs you", NotificationManager.IMPORTANCE_HIGH))
         manager.createNotificationChannel(NotificationChannel(STAYING, "Connection", NotificationManager.IMPORTANCE_LOW))
         model.scope.launch {
-            // What has been told or seen, by the tag of its notification.
-            var told = emptyMap<String, String>()
-            combine(model.world, model.visible) { w, v -> w to v }.collect { (world, visible) ->
-                if (!world.loaded) return@collect
-                val needs = world.needsYou().associateBy { it.tab?.id ?: it.space.id }
-                for (tag in if (visible) told.keys else told.keys - needs.keys) manager.cancel(tag, 0)
-                if (!visible && model.alerts) for ((tag, need) in needs) if (told[tag] != need.key) {
-                    manager.notify(tag, 0, about(context, world, need))
-                }
-                told = needs.mapValues { it.value.key }
-            }
-        }
-        model.scope.launch {
-            combine(model.link.map { it == Model.Link.Locked }, model.visible) { locked, visible -> locked && !visible }
+            combine(model.links.map { Link.Locked in it.values }, model.visible) { locked, visible -> locked && !visible }
                 .distinctUntilChanged().collect { locked ->
                     if (!locked) manager.cancel(LOCKED, 0)
                     else if (model.alerts) manager.notify(LOCKED, 0, builder(context, NEEDS)
-                        .setContentTitle("The connection was lost")
+                        .setContentTitle("A connection was lost")
                         .setContentText("Unlock denoise to connect again. Until then it can't tell you what needs you.").build())
                 }
+        }
+    }
+
+    /** Tells what needs the user on [connection], as long as there is that connection. */
+    fun follow(context: Context, model: Model, connection: Connection) {
+        val manager = context.getSystemService(NotificationManager::class.java)
+        connection.scope.launch {
+            // What has been told or seen, by the tag of its notification.
+            var told = emptyMap<String, String>()
+            try {
+                combine(connection.world, model.visible) { w, v -> w to v }.collect { (world, visible) ->
+                    // Empty while it starts, and when the user switched it off.
+                    if (!world.loaded && connection.saved.on) return@collect
+                    val needs = world.needsYou().associateBy { "${connection.id} ${it.tab?.id ?: it.space.id}" }
+                    for (tag in if (visible) told.keys else told.keys - needs.keys) manager.cancel(tag, 0)
+                    if (!visible && model.alerts) for ((tag, need) in needs) if (told[tag] != need.key) {
+                        manager.notify(tag, 0, about(context, model, connection, world, need))
+                    }
+                    told = needs.mapValues { it.value.key }
+                }
+            } finally {
+                for (tag in told.keys) manager.cancel(tag, 0)
+            }
         }
     }
 
@@ -58,28 +69,37 @@ object Alerts {
 
     /** The one that stays while denoise is connected, or tries to be. */
     fun staying(context: Context, model: Model): Notification {
-        val host = Address.parse(model.address)?.host ?: "the Mac"
+        fun labels(which: (Link) -> Boolean) = model.connections.value.filter { which(it.link.value) }.map { it.label }
+        val (title, text) = summary(labels { it is Link.On }, labels { it == Link.Connecting }, labels { it == Link.Locked })
         val stop = PendingIntent.getService(context, 0, LinkService.stop(context), PendingIntent.FLAG_IMMUTABLE)
         return builder(context, STAYING).setOngoing(true).setAutoCancel(false).setShowWhen(false)
-            .setContentTitle(
-                when (model.link.value) {
-                    is Model.Link.On -> "Connected to $host"
-                    Model.Link.Connecting -> "Connecting to $host…"
-                    else -> "Not connected to $host"
-                },
-            )
-            .setContentText(if (model.link.value == Model.Link.Locked) "It connects again when you unlock the phone or open denoise" else null)
+            .setContentTitle(title).setContentText(text)
             .addAction(Notification.Action.Builder(null, "Disconnect", stop).build())
             .build()
     }
 
-    private fun about(context: Context, world: World, need: World.Need): Notification {
+    /** The title and the text for that, from the names of the connections in each state. */
+    fun summary(on: List<String>, connecting: List<String>, locked: List<String>): Pair<String, String?> {
+        val title = when {
+            on.isNotEmpty() -> "Connected to ${on.joinToString()}"
+            connecting.isNotEmpty() -> "Connecting to ${connecting.joinToString()}…"
+            else -> "Not connected to ${locked.joinToString()}"
+        }
+        val text = listOfNotNull(
+            "Not to ${(connecting + locked).joinToString()}.".takeIf { on.isNotEmpty() && connecting.size + locked.size > 0 },
+            "Unlock the phone or open denoise to connect again.".takeIf { locked.isNotEmpty() },
+        )
+        return title to text.joinToString(" ").ifEmpty { null }
+    }
+
+    private fun about(context: Context, model: Model, connection: Connection, world: World, need: World.Need): Notification {
         // The data makes intents for different tabs different, so that one doesn't replace another.
-        val open = Intent(context, MainActivity::class.java).setData(Uri.fromParts("denoise", need.tab?.id ?: need.space.id, null))
+        val open = Intent(context, MainActivity::class.java).setData(Uri.fromParts("denoise", "${connection.id} ${need.tab?.id ?: need.space.id}", null))
             .addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP)
-            .putExtra(SPACE, need.space.id).putExtra(TAB_ID, need.tab?.id)
+            .putExtra(CONNECTION, connection.id).putExtra(SPACE, need.space.id).putExtra(TAB_ID, need.tab?.id)
         val title = need.space.label + (need.tab?.let { " · ${world.title(it)}" } ?: "")
         return builder(context, NEEDS, open).setContentTitle(title)
+            .setSubText(connection.label.takeIf { model.connections.value.size > 1 })
             .setContentText(need.message.ifEmpty { NEED_WORDS[need.dot] })
             .setStyle(Notification.BigTextStyle().bigText(need.message.ifEmpty { NEED_WORDS[need.dot] })).build()
     }

@@ -10,7 +10,7 @@ dense is the macOS window onto your Spaces. It stores nothing: dennet holds the 
 
 denoise is that second client, for an Android phone. The Mac is for focused work. The phone is for getting to the point: your agents do the work, and denoise puts the ones that need you first. That is where the name comes from. It has nothing to do with images or audio.
 
-denoise opens one SSH connection to your Mac and uses it to talk to the same dennet and the same dens that dense talks to.
+denoise opens one SSH connection to your Mac and uses it to talk to the same dennet and the same dens that dense talks to. With several machines, it does that for each of them at the same time.
 
 | program | job |
 |---|---|
@@ -28,7 +28,7 @@ Coding agents run for a long time in dense. They stop when they need an answer, 
 1. See all Spaces on the phone, with the same tree, order, badges and state dots as dense.
 2. See quickly which Spaces need you, and get a notification about it if you want one.
 3. Open a terminal tab, read it, scroll back, and type into it.
-4. Reach the Spaces of other machines that your Mac's dennet knows as Hosts.
+4. Reach the Spaces of several machines: those that you connect to, and those that their dennets know as Hosts.
 5. Install nothing new on the Mac. It needs only sshd, dennet and den.
 6. Survive bad networks: when the phone changes network or wakes up, denoise reconnects by itself and nothing is lost.
 
@@ -42,9 +42,11 @@ Coding agents run for a long time in dense. They stop when they need an answer, 
 
 ## How you use it
 
-**First start.** You enter the SSH address of your Mac (`user@host`, its Tailscale name). denoise makes an SSH key on the phone and shows the public half, to add to `~/.ssh/authorized_keys` on the Mac. On first connection it shows the Mac's host key fingerprint, and you accept it. If that key ever changes, denoise refuses to connect and says why.
+**First start.** You enter the SSH address of your Mac (`user@host`, its Tailscale name). denoise makes an SSH key on the phone and shows the public half, to add to `~/.ssh/authorized_keys` on the Mac. On first connection it shows the Mac's host key fingerprint, and you accept it. If that key ever changes, denoise refuses to connect and says why. The connection's settings then let you compare the new key and accept it.
 
-**Spaces.** The first screen is the Space tree. Each row has the title, subtitle, badges and state dot. Folding a row only changes the phone. A "Needs you" section at the top lists the programs that are blocked, failed, or done and not looked at yet, with the program's own message, such as "Run make test?". Each Host has its own part of the list. The menu makes a new Space.
+**Connections.** Settings has a list of them, where you add, change, switch off and remove them. Each one connects by itself and has its own state, so a machine that is asleep doesn't get in the way of the others. A connection has an address and, if you want, a name. All use the same key, so one unlock is enough.
+
+**Spaces.** The first screen is the Space tree. Each row has the title, subtitle, badges and state dot. Folding a row only changes the phone. A "Needs you" section at the top lists the programs that are blocked, failed, or done and not looked at yet, with the program's own message, such as "Run make test?". Each Host has its own part of the list. With more than one connection, each connection has its own part too, which can be folded, and "Needs you" has the programs of all of them. The menu makes a new Space.
 
 **A Space.** Tapping one shows its tabs. Swiping moves between them. The menu makes a new terminal, a new web tab, or a Space inside this one. What dense shows in boxes beside the tree, such as dowt's panel, comes after the tabs.
 
@@ -68,7 +70,7 @@ flowchart LR
     SSHD["sshd"] --> DN["dennet socket"]
     SSHD --> D["den sockets"]
   end
-  SSH -- "one connection, over Tailscale" --> SSHD
+  SSH -- "one connection per machine, over Tailscale" --> SSHD
   subgraph other["A Host"]
     DN2["dennet, dens"]
   end
@@ -77,9 +79,9 @@ flowchart LR
 
 ### Connection
 
-dennet and every den listen on Unix sockets on the Mac. denoise reaches them by running `nc -U <socket>` there, which connects the command's input and output to the socket. All of these commands share one SSH connection. sshd allows 10 of them at a time by default (`MaxSessions`): one for everything denoise asks dennet, one for each terminal it keeps open, and one for a panel. A web page from the Mac takes up to three.
+dennet and every den listen on Unix sockets on the Mac. denoise reaches them by running `nc -U <socket>` there, which connects the command's input and output to the socket. All of these commands share one SSH connection to that Mac. sshd allows 10 of them at a time by default (`MaxSessions`): one for everything denoise asks dennet, one for each terminal it keeps open, and one for a panel. A web page from the Mac takes up to three.
 
-The last 8 terminals you looked at stay connected, so going back to one is instant. When the Mac refuses to open one more, denoise disconnects the terminal you looked at the longest ago and tries again. That one keeps its last picture, and shows it while it connects again. A terminal that is only kept open never has the phone's size. A minute after you leave the app, denoise disconnects all terminals, because what programs write costs battery and data. The SSH connection itself, and what dennet says about your Spaces, stay.
+The last 8 terminals you looked at stay connected, on whichever machine they are, so going back to one is instant. When the Mac refuses to open one more, denoise disconnects the terminal you looked at the longest ago and tries again. That one keeps its last picture, and shows it while it connects again. A terminal that is only kept open never has the phone's size. A minute after you leave the app, denoise disconnects all terminals, because what programs write costs battery and data. The SSH connection itself, and what dennet says about your Spaces, stay.
 
 SSH is the only login. Neither dennet nor den gets a network port.
 
@@ -87,7 +89,7 @@ denoise asks the Mac every 15 seconds whether it is still there, and right away 
 
 `cbssh` hangs up the whole connection when a session is cancelled while it opens, which happens when you swipe past a terminal. So denoise always lets it finish, and closes the session after that.
 
-Android stops the connections of apps that are not on screen. A foreground service prevents that, at the cost of a permanent notification and some battery. It starts when denoise connects, and stops when you disconnect. Nothing runs on the Mac for it.
+Android stops the connections of apps that are not on screen. A foreground service prevents that, at the cost of a permanent notification and some battery. It starts when denoise connects, and stops when no connection is left. Nothing runs on the Mac for it.
 
 ### State, from dennet
 
@@ -97,7 +99,7 @@ Android stops the connections of apps that are not on screen. A foreground servi
 - An older dennet may not know a resource, such as `extensions`. That list is then empty.
 - Objects with a `deletionTimestamp` are hidden, as dense does.
 - "Needs you" comes from `status.programStatus` on each Den.
-- Nothing is stored on the phone except the connection settings, the font size, the theme and the key. The last tree seen stays on screen while reconnecting, under a line that says it may be old.
+- Nothing is stored on the phone except the connections, the font size, the theme and the key. The last tree seen stays on screen while reconnecting, under a line that says it may be old.
 - New Spaces, tabs and Dens are made with the same requests that dense makes.
 
 ### Terminals, from den
@@ -129,7 +131,7 @@ denoise attaches only while the tab is on screen, so a tab you leave gives its s
 
 ### Themes
 
-Settings, in the menu, has one choice: the theme. It counts at once, and also for terminals.
+Settings, in the menu, lets you choose the theme. It counts at once, and also for terminals.
 
 - **Dark** (default): Material's dark colors, and libghostty's own colors in terminals.
 - **Acme**: the same terminal colors as dense on the Mac, from the ghostty theme file in mkmik's dotfiles. The rest of the app uses those too, with the pale blue of an Acme tag for menus and cards.
@@ -149,6 +151,10 @@ denoise makes them itself, from what dennet says over the connection it keeps op
 
 ### Other machines
 
+There are two ways to reach one. A connection goes straight there, and needs the phone's key on it. A Host is a machine that the dennet you are connected to knows, and goes through there, as in dense. A machine that is both shows up twice.
+
+For Hosts:
+
 - **State** needs nothing new. dennet forwards requests for a Host's namespace.
 - **Terminals** can't go through dennet yet: forwarding attach is still on its to-do list. Until then, denoise asks the Mac to run `ssh -W <den socket> <spec.ssh>`. This uses the Mac's own SSH config and keys, so aliases in `spec.ssh` work and the phone's key is only needed on the Mac. Panels and web tabs go the same way.
 
@@ -159,6 +165,7 @@ The phone's key opens a shell on your Mac. Whoever can use it can do anything yo
 - The key is made in the Android Keystore and can't be copied off the phone.
 - Using it requires unlocking with fingerprint or screen lock. denoise asks when it starts. An unlock lasts 60 seconds, so a connection that drops later needs another one. Unlocking the phone counts too, and denoise then connects again by itself.
 - If the connection drops while the phone is in your pocket, it stays down until then. The notification says so.
+- denoise only asks for an unlock when something answers at the machine's address. Otherwise one that is switched off would make it ask again and again.
 - Host keys are checked, as described above.
 - Terminal output is untrusted. A link opens only after a tap and a question that shows the whole address, and only if it is a web or mail address. Programs can't read the clipboard.
 - A web page from the internet can't reach the Mac through denoise. Only a tab whose page is on the Mac can.
@@ -189,7 +196,7 @@ The phone's key opens a shell on your Mac. Whoever can use it can do anything yo
 
 **M3: other machines.** Built. Hosts, through `ssh -W` on the Mac. *Done when a Host's terminal opens on the phone.*
 
-**After that.** Built: new tabs and new Spaces, alerts, Extension panels, web tabs, copying text from a terminal, themes.
+**After that.** Built: new tabs and new Spaces, alerts, Extension panels, web tabs, copying text from a terminal, themes, several connections.
 
 "Built" means that the code is there and tested without a phone. It becomes "Done" when it has worked on a real phone.
 
