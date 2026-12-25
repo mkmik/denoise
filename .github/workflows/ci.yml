@@ -17,10 +17,21 @@ jobs:
   apk:
     runs-on: ubuntu-latest
     timeout-minutes: 30
+    outputs:
+      number: ${{ steps.version.outputs.number }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+
+      # One more than the last release, so builds of PRs leave no gaps. Android only
+      # installs an update with a higher number, so without a last one, stop.
+      - name: Choose the version
+        id: version
+        run: |
+          last=$(git ls-remote --tags --refs origin 'v0.0.*' | sed 's/.*v0\.0\.//' | sort -n | tail -n 1)
+          test -n "$last"
+          echo "number=$((last + 1))" | tee -a "$GITHUB_OUTPUT"
 
       - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
         with:
@@ -49,7 +60,7 @@ jobs:
 
       - name: Test, and build the APK
         env:
-          BUILD_NUMBER: ${{ github.run_number }}
+          BUILD_NUMBER: ${{ steps.version.outputs.number }}
           KEYSTORE_BASE64: ${{ secrets.SIGNING_KEYSTORE_BASE64 }}
           SIGNING_PASSWORD: ${{ secrets.SIGNING_PASSWORD }}
         run: |
@@ -84,7 +95,7 @@ jobs:
     env:
       GH_TOKEN: ${{ github.token }}
       GH_REPO: ${{ github.repository }}
-      VERSION: 0.0.${{ github.run_number }}
+      VERSION: 0.0.${{ needs.apk.outputs.number }}
     steps:
       - name: Publish the APK as a GitHub Release
         run: |
