@@ -81,6 +81,15 @@ class Model(private val context: Context) {
         prefs.edit { putStringSet(INTERACTIVE, interactive) }
     }
 
+    /** All special keys. The first ones are in the bar under a terminal. */
+    var keys by mutableStateOf(SpecialKey.read(prefs.getString(KEYS, null)))
+        private set
+
+    fun placeKey(key: SpecialKey, place: Int) {
+        keys = keys.placed(key, place)
+        prefs.edit { putString(KEYS, SpecialKey.write(keys)) }
+    }
+
     val faces = Faces(context)
 
     /** The font that the user took from a file, or null. */
@@ -240,6 +249,7 @@ class Model(private val context: Context) {
         const val FONT = "font"
         const val FACE = "face"
         const val INTERACTIVE = "interactive"
+        const val KEYS = "keys"
 
         /** What the font from a file is called. */
         const val OWN_FACE = "own face"

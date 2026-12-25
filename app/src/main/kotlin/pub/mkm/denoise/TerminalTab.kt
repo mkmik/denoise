@@ -22,8 +22,6 @@ import androidx.compose.foundation.gestures.rememberScrollableState
 import androidx.compose.foundation.gestures.rememberTransformableState
 import androidx.compose.foundation.gestures.scrollable
 import androidx.compose.foundation.gestures.transformable
-import androidx.compose.foundation.horizontalScroll
-import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -34,10 +32,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.ime
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.selection.selectable
-import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.selection.SelectionContainer
@@ -67,7 +62,6 @@ import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
@@ -88,13 +82,10 @@ import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.res.painterResource
-import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.onLongClick
-import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontFamily
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -104,9 +95,9 @@ import kotlinx.coroutines.flow.collectLatest
 
 /**
  * A terminal tab, in one of two modes. The user watches: the terminal keeps the size it has on the
- * Mac, and gets nothing from the phone. Or the user interacts, and it fits the phone. [active] means that the user is looking at it; see [Terminals] for what
- * happens to the others. [sizing] means that the user is choosing the size
- * of the letters, or their font.
+ * Mac, and gets nothing from the phone. Or the user interacts, and it fits the phone.
+ * [active] means that the user is looking at it; see [Terminals] for what happens to the others.
+ * [sizing] means that the user is choosing the size of the letters, or their font.
  */
 @Composable
 fun TerminalTab(model: Model, connection: Connection, on: Link.On?, world: World, tab: Tab, active: Boolean, sizing: Boolean, openUrl: (String) -> Unit) {
@@ -179,8 +170,24 @@ fun TerminalTab(model: Model, connection: Connection, on: Link.On?, world: World
             if (interactive) wake = if (composing) Into.MESSAGE else Into.TERMINAL else window.closeKeyboard()
         }
     }
-    var messageHeight by remember { mutableIntStateOf(0) }
-    BackHandler(interactive && composing) { composing = false }
+    // The keys in the bar, as many as fit, and the panel with the others. While the user chooses
+    // keys for the bar, [place] is the one that the next key goes to.
+    val barWidth = with(density) { room.width.toDp() + 4.dp }
+    val bar = model.keys.take(places(barWidth, with(density) { 48.sp.toDp() }))
+    var more by remember { mutableStateOf(false) }
+    var place by remember { mutableStateOf<Int?>(null) }
+    val closePanel = {
+        more = false
+        place = null
+    }
+    var overlayHeight by remember { mutableIntStateOf(0) }
+    BackHandler(interactive && (composing || more)) {
+        when {
+            place != null -> place = null
+            more -> more = false
+            else -> composing = false
+        }
+    }
     // Goes up when the user taps a terminal that is only being watched.
     var tapped by remember { mutableIntStateOf(0) }
     LaunchedEffect(tapped) {
@@ -192,38 +199,54 @@ fun TerminalTab(model: Model, connection: Connection, on: Link.On?, world: World
         Box(Modifier.weight(1f).fillMaxWidth().padding(2.dp).onSizeChanged { room = it }) {
             // Always there: Compose crashes when it is taken away while it has the keyboard.
             AndroidView({ KeyView(it, keys).also { v -> keys.view = v } }, Modifier.size(1.dp))
-            Picture(model, screen, interactive, sizing, { if (composing) messageHeight else 0 }, textSize, openUrl) { tapped++ }
+            Picture(model, screen, interactive, sizing, { if (interactive) overlayHeight else 0 }, textSize, openUrl) { tapped++ }
             // Over an old picture, says only what is wrong: the new one is on its way.
             val note = when {
                 session == null -> "This terminal is gone"
                 !session.running -> "This terminal is not running (${session.phase})"
-                screen.attached -> if (tapped > 0 && !interactive) "You are only watching. The arrow below lets you interact." else ""
+                screen.attached -> if (tapped > 0 && !interactive) "You are only watching. Tap the eye below to interact." else ""
                 else -> screen.problem.ifEmpty { if (screen.vt == null) "Opening…" else "" }
             }
             if (note.isNotEmpty()) Text(
                 note, Modifier.align(if (screen.vt == null) Alignment.Center else Alignment.TopCenter).background(MaterialTheme.colorScheme.surfaceVariant).padding(12.dp),
                 style = MaterialTheme.typography.bodyMedium,
             )
-            // Over the terminal, not under it: the terminal keeps its size when the message grows.
+            // Over the terminal, not under it: the terminal keeps its size when these come and go.
             Column(Modifier.align(Alignment.BottomCenter).fillMaxWidth(), horizontalAlignment = Alignment.End) {
                 if (!screen.atBottom) FilledTonalButton(screen::toBottom, Modifier.padding(8.dp)) { Text("↓ Newest") }
-                if (interactive && composing) MessageBox(message, { message = it }, messageFocus, screen.attached, Modifier.onSizeChanged { messageHeight = it.height }) {
-                    if (message.isNotEmpty()) keys.paste(message)
-                    keys.press(Vt.Key.ENTER)
-                    message = ""
+                Column(Modifier.onSizeChanged { overlayHeight = it.height }) {
+                    if (interactive && more) KeyPanel(
+                        keys, bar, (barWidth / 58.dp).toInt().coerceAtLeast(1), screen.attached, place, Modifier.padding(bottom = 2.dp),
+                        onChoosing = { place = if (it) 0 else null },
+                        onKey = { key ->
+                            // On to the next place, so that you can fill the bar in one go.
+                            place?.let {
+                                model.placeKey(key, it)
+                                place = (it + 1) % bar.size
+                            }
+                        },
+                    )
+                    if (interactive && composing) MessageBox(message, { message = it }, messageFocus, screen.attached) {
+                        if (message.isNotEmpty()) keys.paste(message)
+                        keys.press(Vt.Key.ENTER)
+                        message = ""
+                    }
                 }
             }
         }
         if (session?.running == true) InputBar(
-            keys, interactive, screen.attached, composing, keyboardOpen,
+            keys, bar, interactive, screen.attached, more, place, composing, keyboardOpen,
             onMode = {
                 if (!it) {
                     window.closeKeyboard()
                     keys.view?.clearFocus()
                     composing = false
+                    closePanel()
                 }
                 model.interact(connection.id, tab.id, it)
             },
+            onPlace = { place = it },
+            onMore = { if (more) closePanel() else more = true },
             onMessage = {
                 if (composing) {
                     // First the keyboard goes over to the terminal. Otherwise it closes and opens again.
@@ -468,108 +491,12 @@ private fun CopyDialog(text: String, onDone: () -> Unit) {
     )
 }
 
-/**
- * The bar under a terminal. It is always one line and equally high, so the terminal doesn't
- * change size because of it. The keys that a phone lacks scroll; the rest stays in place.
- */
-@Composable
-private fun InputBar(
-    keys: Keys, interactive: Boolean, enabled: Boolean, composing: Boolean, keyboardOpen: Boolean,
-    onMode: (Boolean) -> Unit, onMessage: () -> Unit, onKeyboard: () -> Unit,
-) {
-    Row(Modifier.fillMaxWidth().height(48.dp).padding(horizontal = 4.dp), Arrangement.spacedBy(4.dp), Alignment.CenterVertically) {
-        ModeSwitch(interactive, onMode)
-        if (interactive) {
-            Row(Modifier.weight(1f).horizontalScroll(rememberScrollState()), verticalAlignment = Alignment.CenterVertically) { KeyRow(keys, enabled) }
-            BarButton(R.drawable.message, "Write a message", composing, onMessage)
-            BarButton(R.drawable.keyboard, "Keyboard", keyboardOpen, onKeyboard)
-        } else Text(
-            "Watching, at its own size", Modifier.weight(1f).padding(horizontal = 8.dp), MaterialTheme.colorScheme.onSurfaceVariant,
-            style = MaterialTheme.typography.bodyMedium, maxLines = 1, overflow = TextOverflow.Ellipsis,
-        )
-    }
-}
-
-/** Whether the user only watches the terminal or interacts with it. Shows both, and fills the one that counts. */
-@Composable
-private fun ModeSwitch(interactive: Boolean, choose: (Boolean) -> Unit) {
-    val colors = MaterialTheme.colorScheme
-    val shape = RoundedCornerShape(18.dp)
-    Row(Modifier.clip(shape).border(1.dp, colors.outline, shape).selectableGroup()) {
-        for ((mode, icon, spoken) in listOf(Triple(false, R.drawable.watch, "Watch"), Triple(true, R.drawable.interact, "Interact"))) {
-            val chosen = mode == interactive
-            Box(
-                Modifier.size(44.dp, 36.dp).background(if (chosen) colors.primary else Color.Transparent).selectable(chosen, role = Role.RadioButton) { choose(mode) },
-                Alignment.Center,
-            ) { Icon(painterResource(icon), spoken, Modifier.size(20.dp), if (chosen) colors.onPrimary else colors.onSurfaceVariant) }
-        }
-    }
-}
-
-@Composable
-private fun BarButton(icon: Int, spoken: String, on: Boolean, onClick: () -> Unit) {
-    val colors = MaterialTheme.colorScheme
-    IconButton(onClick, Modifier.semantics { selected = on }) {
-        Icon(painterResource(icon), spoken, tint = if (on) colors.primary else colors.onSurfaceVariant)
-    }
-}
-
-@Composable
-private fun KeyRow(keys: Keys, enabled: Boolean) {
-    val context = LocalContext.current
-    val key: @Composable (String, String, () -> Unit) -> Unit = { label, spoken, onClick -> KeyCap(label, spoken, enabled, null, onClick) }
-    // Holds for the next key.
-    val modifier: @Composable (String, Int) -> Unit = { label, mod ->
-        KeyCap(label, label, enabled, keys.held and mod != 0) { keys.held = keys.held xor mod }
-    }
-    modifier("Ctrl", Vt.Key.CTRL)
-    key("Esc", "Escape") { keys.press(Vt.Key.ESCAPE) }
-    key("Tab", "Tab") { keys.press(Vt.Key.TAB) }
-    key("↑", "Up") { keys.press(Vt.Key.UP) }
-    key("↓", "Down") { keys.press(Vt.Key.DOWN) }
-    key("←", "Left") { keys.press(Vt.Key.LEFT) }
-    key("→", "Right") { keys.press(Vt.Key.RIGHT) }
-    key("⏎", "Enter") { keys.press(Vt.Key.ENTER) }
-    key("⇧Tab", "Shift Tab") { keys.press(Vt.Key.TAB, Vt.Key.SHIFT) }
-    key("^C", "Control C") { keys.press(Vt.Key.of('c'), Vt.Key.CTRL, 'c'.code) }
-    modifier("Alt", Vt.Key.ALT)
-    key("Paste", "Paste") {
-        context.getSystemService(ClipboardManager::class.java).primaryClip?.getItemAt(0)?.coerceToText(context)?.let { keys.paste(it.toString()) }
-    }
-    for ((label, spoken) in listOf("/" to "Slash", "|" to "Pipe", "~" to "Tilde", "-" to "Dash")) key(label, spoken) { keys.type(label) }
-    key("PgUp", "Page up") { keys.press(Vt.Key.PAGE_UP) }
-    key("PgDn", "Page down") { keys.press(Vt.Key.PAGE_DOWN) }
-    key("Home", "Home") { keys.press(Vt.Key.HOME) }
-    key("End", "End") { keys.press(Vt.Key.END) }
-}
-
-/** One key. [held] is for keys that stay down until the next one, and null for the others. */
-@Composable
-private fun KeyCap(label: String, spoken: String, enabled: Boolean, held: Boolean?, onClick: () -> Unit) {
-    val colors = MaterialTheme.colorScheme
-    Surface(
-        onClick = onClick,
-        modifier = Modifier.semantics {
-            contentDescription = spoken
-            if (held != null) selected = held
-        },
-        enabled = enabled,
-        shape = RoundedCornerShape(8.dp),
-        color = if (held == true) colors.primary else colors.secondaryContainer,
-        contentColor = if (held == true) colors.onPrimary else colors.onSecondaryContainer,
-    ) {
-        Box(Modifier.height(36.dp).widthIn(min = 40.dp).padding(horizontal = 8.dp).alpha(if (enabled) 1f else 0.4f), Alignment.Center) {
-            Text(label, maxLines = 1, style = MaterialTheme.typography.labelLarge)
-        }
-    }
-}
-
 /** Where you write or dictate a longer message, with the keyboard's corrections, before it goes to the terminal. */
 @Composable
-private fun MessageBox(text: String, onText: (String) -> Unit, focus: FocusRequester, enabled: Boolean, modifier: Modifier, onSend: () -> Unit) {
+private fun MessageBox(text: String, onText: (String) -> Unit, focus: FocusRequester, enabled: Boolean, onSend: () -> Unit) {
     val colors = MaterialTheme.colorScheme
     val style = MaterialTheme.typography.bodyLarge
-    Surface(modifier.fillMaxWidth(), RoundedCornerShape(12.dp), colors.surfaceContainerHighest, border = BorderStroke(1.dp, colors.outline)) {
+    Surface(Modifier.fillMaxWidth(), RoundedCornerShape(12.dp), colors.surfaceContainerHighest, border = BorderStroke(1.dp, colors.outline)) {
         Row(verticalAlignment = Alignment.Bottom) {
             BasicTextField(
                 value = text,
@@ -591,7 +518,7 @@ private fun MessageBox(text: String, onText: (String) -> Unit, focus: FocusReque
 }
 
 /** Turns keys and text into what the program expects. */
-private class Keys(private val send: (ByteArray) -> Unit, private val vt: () -> Vt?) {
+class Keys(private val send: (ByteArray) -> Unit, private val vt: () -> Vt?) {
     var view: KeyView? = null
 
     /** Ctrl and Alt from the key row, for the next key. */
@@ -646,7 +573,7 @@ private class Keys(private val send: (ByteArray) -> Unit, private val vt: () -> 
 }
 
 /** Takes what is typed straight into the terminal. It asks the keyboard not to correct anything. */
-private class KeyView(context: Context, private val keys: Keys) : View(context) {
+class KeyView(context: Context, private val keys: Keys) : View(context) {
     init {
         isFocusable = true
         isFocusableInTouchMode = true

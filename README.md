@@ -9,7 +9,8 @@ on your machine.
 
 - The first screen has your Spaces, with what needs you at the top.
 - Watch a terminal at the size it has on the Mac, or interact with it at the
-  phone's size. A switch under it shows which, and each terminal remembers.
+  phone's size. A button under it shows which, and each terminal remembers.
+- Keys that a phone lacks are in a bar under the terminal. You choose which.
 - Hold a finger on a terminal to select and copy its text.
 - It also shows web tabs and Extension panels, and makes and
   renames tabs and Spaces.
