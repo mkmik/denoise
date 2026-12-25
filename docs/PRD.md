@@ -50,7 +50,7 @@ Coding agents run for a long time in dense. They stop when they need an answer, 
 
 **A Space.** Tapping one shows its tabs. Swiping moves between them. The menu makes a new terminal, a new web tab, or a Space inside this one. What dense shows in boxes beside the tree, such as dowt's panel, comes after the tabs.
 
-**A terminal.** It opens for reading: pinch to zoom, drag to move and to scroll back. "Type here" makes it fit the phone. Above the keyboard is a row with the keys a phone lacks: Esc, Tab, Ctrl, arrows, and a few more. A text box lets you write or dictate a longer message before sending it, because typing directly into a terminal works badly with autocorrect. Tapping the terminal types straight into it. While typing, pinching changes the font size. Holding a finger on a terminal shows its text in a box, where you select and copy it as in other apps. The box has what is on the screen, so scroll there first.
+**A terminal.** It opens for reading: pinch to zoom, drag to move and to scroll back. "Type here" makes it fit the phone. What you type goes straight into it. Under it is a bar, as in Moshi, with the keys a phone lacks: Ctrl, Esc, Tab, arrows, and more when you scroll it. Two buttons stay at its right end. One opens and closes the keyboard. The other opens a box where you write or dictate a longer message before sending it, because typing directly into a terminal works badly with autocorrect. The bar always has the same height, and the box starts with one line and grows over the terminal, so neither changes the terminal's size. The part with the cursor moves up to stay in view. While typing, pinching changes the font size. Holding a finger on a terminal shows its text in a box, where you select and copy it as in other apps. The box has what is on the screen, so scroll there first.
 
 **Staying connected.** denoise stays connected while you use other apps or lock the phone. A permanent notification says so, and has a button to disconnect. After that, the last tree seen stays, with a button to connect again.
 
@@ -123,7 +123,7 @@ den already has a rule: the client that last attached, resized or typed sets the
 denoise uses den's two attach modes:
 
 - **Reading** (default): watch-only. The Mac's size does not change. denoise shows the terminal at its real width, scaled to fit, and you can zoom and pan.
-- **Typing**: read-write. Tapping "Type here" makes the terminal fit the phone. Leaving the tab gives it back.
+- **Typing**: read-write. Tapping "Type here", or a button at the end of the bar, makes the terminal fit the phone. Leaving the tab gives it back.
 
 denoise attaches only while the tab is on screen, so a tab you leave gives its size back at once.
 

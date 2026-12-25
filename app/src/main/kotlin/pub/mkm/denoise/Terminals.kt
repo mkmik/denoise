@@ -22,6 +22,7 @@ import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 import org.json.JSONObject
 import java.io.IOException
+import kotlin.math.abs
 import kotlin.math.sqrt
 
 /** Things by name, with the least recently used first. Has [max], or more when none [mayGo]. */
@@ -78,7 +79,10 @@ class Terminals(private val scope: CoroutineScope, private val colors: () -> Ter
 }
 
 /** What the phone's screen has room for. */
-data class Fit(val cols: Int, val rows: Int, val textSize: Float)
+data class Fit(val cols: Int, val rows: Int, val textSize: Float) {
+    /** Whether only the height differs, by a few lines. */
+    fun near(other: Fit) = copy(rows = other.rows) == other && abs(rows - other.rows) <= 5
+}
 
 /** A den's terminal. Everything runs on the main thread. */
 class Screen(private val colors: TerminalColors?, private val scope: CoroutineScope) : AutoCloseable {
@@ -244,9 +248,10 @@ class Screen(private val colors: TerminalColors?, private val scope: CoroutineSc
         vt?.layout(cols, rows, textSize) ?: run { vt = Vt(cols, rows, textSize, colors).also { it.rest(!shown) } }
     }
 
-    /** The phone's own size changed while typing. */
-    fun resize(fit: Fit) {
-        if (!attached || this.fit == null || fit == this.fit) return
+    /** The phone's own size changed while typing. When [loose], a few lines more or less are not worth making the program draw everything again. */
+    fun resize(fit: Fit, loose: Boolean) {
+        val old = this.fit
+        if (!attached || old == null || fit == old || loose && fit.near(old)) return
         this.fit = fit
         out.trySend(Den.frame(Den.RESIZE, Den.size(fit.cols, fit.rows)))
         if (!tellsSize) {

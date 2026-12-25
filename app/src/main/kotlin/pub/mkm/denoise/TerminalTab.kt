@@ -11,6 +11,7 @@ import android.view.inputmethod.BaseInputConnection
 import android.view.inputmethod.EditorInfo
 import android.view.inputmethod.InputMethodManager
 import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.Orientation
@@ -20,28 +21,34 @@ import androidx.compose.foundation.gestures.rememberTransformableState
 import androidx.compose.foundation.gestures.scrollable
 import androidx.compose.foundation.gestures.transformable
 import androidx.compose.foundation.horizontalScroll
-import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.ime
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.Button
 import androidx.compose.material3.FilledTonalButton
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
@@ -50,18 +57,25 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.drawscope.withTransform
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.onLongClick
 import androidx.compose.ui.semantics.selected
@@ -92,6 +106,8 @@ fun TerminalTab(model: Model, connection: Connection, on: Link.On?, world: World
     }
     LaunchedEffect(screen) { screen.paint() }
     var typing by rememberSaveable { mutableStateOf(false) }
+    var composing by rememberSaveable { mutableStateOf(false) }
+    var message by rememberSaveable { mutableStateOf("") }
     var room by remember { mutableStateOf(IntSize.Zero) }
     val density = LocalDensity.current
     val textSize = with(density) { model.font.sp.toPx() }
@@ -109,18 +125,36 @@ fun TerminalTab(model: Model, connection: Connection, on: Link.On?, world: World
             screen.open(Screen.Wish(on.mac, session.socket, session.pid, via, typing)) { latestFit }
         }
     }
-    LaunchedEffect(fit, typing, screen.attached) {
+    LaunchedEffect(fit, typing, composing, screen.attached) {
         delay(150)
-        if (typing) screen.resize(fit)
+        // The keyboard for messages can be a bit taller or lower than the one for the terminal.
+        if (typing) screen.resize(fit, loose = composing)
     }
 
     val keys = remember(screen) { Keys(screen::send) { screen.vt } }
-    BackHandler(typing) { typing = false }
+    val messageFocus = remember { FocusRequester() }
+    val keyboard = LocalSoftwareKeyboardController.current
+    val ime = WindowInsets.ime
+    val keyboardOpen by remember(ime, density) { derivedStateOf { ime.getBottom(density) > 0 } }
+    /** What to open the keyboard for, as soon as that is on screen. */
+    var wake by remember { mutableStateOf<Into?>(null) }
+    LaunchedEffect(wake) {
+        val into = wake ?: return@LaunchedEffect
+        repeat(2) { withFrameNanos { } }
+        if (into == Into.TERMINAL) keys.view?.show()
+        else {
+            messageFocus.requestFocus()
+            keyboard?.show()
+        }
+        wake = null
+    }
+    var messageHeight by remember { mutableIntStateOf(0) }
+    BackHandler(typing) { if (composing) composing = false else typing = false }
     Column(Modifier.fillMaxSize()) {
         // The padding comes before the size is taken, so that [fit] counts only the cells inside it.
         Box(Modifier.weight(1f).fillMaxWidth().padding(2.dp).onSizeChanged { room = it }) {
             if (typing) AndroidView({ KeyView(it, keys).also { v -> keys.view = v } }, Modifier.size(1.dp))
-            Picture(model, screen, typing, textSize, openUrl) { if (typing) keys.view?.show() }
+            Picture(model, screen, typing, { if (composing) messageHeight else 0 }, textSize, openUrl) { if (typing) keys.view?.show() }
             // Over an old picture, says only what is wrong: the new one is on its way.
             val note = when {
                 session == null -> "This terminal is gone"
@@ -132,15 +166,64 @@ fun TerminalTab(model: Model, connection: Connection, on: Link.On?, world: World
                 note, Modifier.align(if (screen.vt == null) Alignment.Center else Alignment.TopCenter).background(MaterialTheme.colorScheme.surfaceVariant).padding(12.dp),
                 style = MaterialTheme.typography.bodyMedium,
             )
-            if (!screen.atBottom) FilledTonalButton(screen::toBottom, Modifier.align(Alignment.BottomEnd).padding(8.dp)) { Text("↓ Newest") }
+            // Over the terminal, not under it: the terminal keeps its size when the message grows.
+            Column(Modifier.align(Alignment.BottomCenter).fillMaxWidth(), horizontalAlignment = Alignment.End) {
+                if (!screen.atBottom) FilledTonalButton(screen::toBottom, Modifier.padding(8.dp)) { Text("↓ Newest") }
+                if (typing && composing) MessageBox(message, { message = it }, messageFocus, screen.attached, Modifier.onSizeChanged { messageHeight = it.height }) {
+                    if (message.isNotEmpty()) keys.paste(message)
+                    keys.press(Vt.Key.ENTER)
+                    message = ""
+                }
+            }
         }
-        if (typing) TypingBar(keys, screen.attached) { typing = false }
-        else if (session?.running == true) Button({ typing = true }, Modifier.align(Alignment.CenterHorizontally).padding(4.dp)) { Text("Type here") }
+        if (typing || session?.running == true) InputBar(
+            keys, typing, screen.attached, composing, keyboardOpen,
+            onType = {
+                typing = true
+                wake = Into.TERMINAL
+            },
+            onDone = {
+                keyboard?.hide()
+                composing = false
+                typing = false
+            },
+            onMessage = {
+                if (composing) {
+                    // First the keyboard goes over to the terminal. Otherwise it closes and opens again.
+                    if (keyboardOpen) keys.view?.show()
+                    composing = false
+                } else {
+                    typing = true
+                    composing = true
+                    wake = Into.MESSAGE
+                }
+            },
+            onKeyboard = {
+                if (keyboardOpen) keyboard?.hide()
+                else {
+                    typing = true
+                    wake = if (composing) Into.MESSAGE else Into.TERMINAL
+                }
+            },
+        )
     }
 }
 
+/** What the keyboard types into. */
+private enum class Into { TERMINAL, MESSAGE }
+
+/**
+ * Where to draw the top of a picture that is [height] high, in [room]. When it doesn't fit, it
+ * moves up only as far as it takes to show everything down to [needed].
+ */
+internal fun top(room: Float, height: Float, needed: Float): Float = minOf(0f, room - minOf(height, needed))
+
+/** How many lines stay in view under the cursor. Many programs have a status line there. */
+private const val UNDER_CURSOR = 3
+
+/** [covered] is how much of the bottom is behind something else. */
 @Composable
-private fun Picture(model: Model, screen: Screen, typing: Boolean, textSize: Float, openUrl: (String) -> Unit, onTap: () -> Unit) {
+private fun Picture(model: Model, screen: Screen, typing: Boolean, covered: () -> Int, textSize: Float, openUrl: (String) -> Unit, onTap: () -> Unit) {
     val vt = screen.vt ?: return
     var size by remember { mutableStateOf(Size.Zero) }
     var zoom by remember { mutableFloatStateOf(1f) }
@@ -160,7 +243,13 @@ private fun Picture(model: Model, screen: Screen, typing: Boolean, textSize: Flo
             p.y.coerceIn(minOf(0f, size.height - vt.bitmap.height * s), 0f),
         )
     }
-    val corner: () -> Offset = { place(if (typing) Offset(0f, Float.NEGATIVE_INFINITY) else pan) }
+    val corner: () -> Offset = {
+        if (typing) {
+            val line = vt.cellH * scale()
+            val needed = if (vt.cursor < 0) vt.rows else vt.cursor / vt.cols + 1 + UNDER_CURSOR
+            Offset(0f, top(size.height - covered(), vt.rows * line, needed * line))
+        } else place(pan)
+    }
     val cellAt: (Offset) -> Pair<Int, Int> = { at ->
         val p = (at - corner()) / scale()
         (p.x / vt.cellW).toInt() to (p.y / vt.cellH).toInt()
@@ -251,49 +340,106 @@ private fun CopyDialog(text: String, onDone: () -> Unit) {
     )
 }
 
-private val TIGHT = PaddingValues(horizontal = 12.dp)
-
-/** The keys a phone lacks, and a box to write a longer message in before sending it. */
+/**
+ * The bar under a terminal. It is always one line and equally high, so the terminal doesn't
+ * change size because of it. The keys that a phone lacks scroll; the two buttons stay.
+ */
 @Composable
-private fun TypingBar(keys: Keys, enabled: Boolean, onDone: () -> Unit) {
-    var text by rememberSaveable { mutableStateOf("") }
-    val context = LocalContext.current
-    Row(Modifier.horizontalScroll(rememberScrollState()).padding(horizontal = 4.dp), Arrangement.spacedBy(4.dp)) {
-        val key: @Composable (String, String, () -> Unit) -> Unit = { label, spoken, onClick ->
-            FilledTonalButton(onClick, Modifier.semantics { contentDescription = spoken }, enabled, contentPadding = TIGHT) { Text(label) }
-        }
-        TextButton(onDone) { Text("Done") }
-        key("Esc", "Escape") { keys.press(Vt.Key.ESCAPE) }
-        key("Tab", "Tab") { keys.press(Vt.Key.TAB) }
-        key("⇧Tab", "Shift Tab") { keys.press(Vt.Key.TAB, Vt.Key.SHIFT) }
-        for ((label, mod) in listOf("Ctrl" to Vt.Key.CTRL, "Alt" to Vt.Key.ALT)) {
-            // Holds for the next key.
-            val held = keys.held and mod != 0
-            val toggle = { keys.held = keys.held xor mod }
-            if (held) Button(toggle, Modifier.semantics { selected = true }, enabled, contentPadding = TIGHT) { Text(label) }
-            else FilledTonalButton(toggle, Modifier.semantics { selected = false }, enabled, contentPadding = TIGHT) { Text(label) }
-        }
-        key("↑", "Up") { keys.press(Vt.Key.UP) }
-        key("↓", "Down") { keys.press(Vt.Key.DOWN) }
-        key("←", "Left") { keys.press(Vt.Key.LEFT) }
-        key("→", "Right") { keys.press(Vt.Key.RIGHT) }
-        key("⏎", "Enter") { keys.press(Vt.Key.ENTER) }
-        key("^C", "Control C") { keys.press(Vt.Key.of('c'), Vt.Key.CTRL, 'c'.code) }
-        key("Paste", "Paste") {
-            context.getSystemService(ClipboardManager::class.java).primaryClip?.getItemAt(0)?.coerceToText(context)?.let { keys.paste(it.toString()) }
-        }
-        key("PgUp", "Page up") { keys.press(Vt.Key.PAGE_UP) }
-        key("PgDn", "Page down") { keys.press(Vt.Key.PAGE_DOWN) }
-        key("Home", "Home") { keys.press(Vt.Key.HOME) }
-        key("End", "End") { keys.press(Vt.Key.END) }
+private fun InputBar(
+    keys: Keys, typing: Boolean, enabled: Boolean, composing: Boolean, keyboardOpen: Boolean,
+    onType: () -> Unit, onDone: () -> Unit, onMessage: () -> Unit, onKeyboard: () -> Unit,
+) {
+    Row(Modifier.fillMaxWidth().height(48.dp).padding(horizontal = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+        if (typing) Row(Modifier.weight(1f).horizontalScroll(rememberScrollState()), verticalAlignment = Alignment.CenterVertically) {
+            TextButton(onDone) { Text("Done") }
+            KeyRow(keys, enabled)
+        } else Box(Modifier.weight(1f), Alignment.Center) { TextButton(onType) { Text("Type here") } }
+        BarButton(R.drawable.message, "Write a message", composing, onMessage)
+        BarButton(R.drawable.keyboard, "Keyboard", keyboardOpen, onKeyboard)
     }
-    Row(Modifier.padding(4.dp), Arrangement.spacedBy(4.dp), Alignment.CenterVertically) {
-        OutlinedTextField(text, { text = it }, Modifier.weight(1f), placeholder = { Text("Write a message, or tap the terminal to type into it") }, maxLines = 6)
-        Button({
-            if (text.isNotEmpty()) keys.paste(text)
-            keys.press(Vt.Key.ENTER)
-            text = ""
-        }, enabled = enabled) { Text("Send") }
+}
+
+@Composable
+private fun BarButton(icon: Int, spoken: String, on: Boolean, onClick: () -> Unit) {
+    val colors = MaterialTheme.colorScheme
+    IconButton(onClick, Modifier.semantics { selected = on }) {
+        Icon(painterResource(icon), spoken, tint = if (on) colors.primary else colors.onSurfaceVariant)
+    }
+}
+
+@Composable
+private fun KeyRow(keys: Keys, enabled: Boolean) {
+    val context = LocalContext.current
+    val key: @Composable (String, String, () -> Unit) -> Unit = { label, spoken, onClick -> KeyCap(label, spoken, enabled, null, onClick) }
+    // Holds for the next key.
+    val modifier: @Composable (String, Int) -> Unit = { label, mod ->
+        KeyCap(label, label, enabled, keys.held and mod != 0) { keys.held = keys.held xor mod }
+    }
+    modifier("Ctrl", Vt.Key.CTRL)
+    key("Esc", "Escape") { keys.press(Vt.Key.ESCAPE) }
+    key("Tab", "Tab") { keys.press(Vt.Key.TAB) }
+    key("↑", "Up") { keys.press(Vt.Key.UP) }
+    key("↓", "Down") { keys.press(Vt.Key.DOWN) }
+    key("←", "Left") { keys.press(Vt.Key.LEFT) }
+    key("→", "Right") { keys.press(Vt.Key.RIGHT) }
+    key("⏎", "Enter") { keys.press(Vt.Key.ENTER) }
+    key("⇧Tab", "Shift Tab") { keys.press(Vt.Key.TAB, Vt.Key.SHIFT) }
+    key("^C", "Control C") { keys.press(Vt.Key.of('c'), Vt.Key.CTRL, 'c'.code) }
+    modifier("Alt", Vt.Key.ALT)
+    key("Paste", "Paste") {
+        context.getSystemService(ClipboardManager::class.java).primaryClip?.getItemAt(0)?.coerceToText(context)?.let { keys.paste(it.toString()) }
+    }
+    for ((label, spoken) in listOf("/" to "Slash", "|" to "Pipe", "~" to "Tilde", "-" to "Dash")) key(label, spoken) { keys.type(label) }
+    key("PgUp", "Page up") { keys.press(Vt.Key.PAGE_UP) }
+    key("PgDn", "Page down") { keys.press(Vt.Key.PAGE_DOWN) }
+    key("Home", "Home") { keys.press(Vt.Key.HOME) }
+    key("End", "End") { keys.press(Vt.Key.END) }
+}
+
+/** One key. [held] is for keys that stay down until the next one, and null for the others. */
+@Composable
+private fun KeyCap(label: String, spoken: String, enabled: Boolean, held: Boolean?, onClick: () -> Unit) {
+    val colors = MaterialTheme.colorScheme
+    Surface(
+        onClick = onClick,
+        modifier = Modifier.semantics {
+            contentDescription = spoken
+            if (held != null) selected = held
+        },
+        enabled = enabled,
+        shape = RoundedCornerShape(8.dp),
+        color = if (held == true) colors.primary else colors.secondaryContainer,
+        contentColor = if (held == true) colors.onPrimary else colors.onSecondaryContainer,
+    ) {
+        Box(Modifier.height(36.dp).widthIn(min = 40.dp).padding(horizontal = 8.dp).alpha(if (enabled) 1f else 0.4f), Alignment.Center) {
+            Text(label, maxLines = 1, style = MaterialTheme.typography.labelLarge)
+        }
+    }
+}
+
+/** Where you write or dictate a longer message, with the keyboard's corrections, before it goes to the terminal. */
+@Composable
+private fun MessageBox(text: String, onText: (String) -> Unit, focus: FocusRequester, enabled: Boolean, modifier: Modifier, onSend: () -> Unit) {
+    val colors = MaterialTheme.colorScheme
+    val style = MaterialTheme.typography.bodyLarge
+    Surface(modifier.fillMaxWidth(), RoundedCornerShape(12.dp), colors.surfaceContainerHighest, border = BorderStroke(1.dp, colors.outline)) {
+        Row(verticalAlignment = Alignment.Bottom) {
+            BasicTextField(
+                value = text,
+                onValueChange = onText,
+                modifier = Modifier.weight(1f).padding(12.dp).focusRequester(focus),
+                textStyle = style.copy(color = colors.onSurface),
+                maxLines = 6,
+                cursorBrush = SolidColor(colors.primary),
+                decorationBox = { field ->
+                    Box {
+                        if (text.isEmpty()) Text("Message", color = colors.onSurfaceVariant, maxLines = 1, style = style)
+                        field()
+                    }
+                },
+            )
+            IconButton(onSend, enabled = enabled) { Icon(painterResource(R.drawable.send), "Send") }
+        }
     }
 }
 
