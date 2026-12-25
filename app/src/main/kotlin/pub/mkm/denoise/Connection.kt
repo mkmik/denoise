@@ -31,6 +31,7 @@ import org.json.JSONObject
 import java.io.IOException
 import java.net.InetSocketAddress
 import java.net.Socket
+import java.time.LocalDate
 
 /** user@host, with an optional port. */
 data class Address(val user: String, val host: String, val port: Int) {
@@ -107,6 +108,24 @@ class Connection(private val model: Model, saved: Saved) {
     var unreachable by mutableStateOf(false)
         private set
 
+    /** The Spaces, by id, that dense says were visited on the Mac, by day. */
+    val visits = mutableStateMapOf<LocalDate, Set<String>>()
+
+    /** Asks [mac] what was visited on [days], now and again every half minute. dense keeps that in its settings. */
+    suspend fun followVisits(days: Set<LocalDate>, mac: Mac) {
+        while (days.isNotEmpty()) {
+            for (day in days) try {
+                // It fails when there is nothing for that day.
+                visits[day] = Days.visits(mac.run("defaults read pub.mkm.dense dense.visits.$day").orEmpty()).filterValues { it >= Days.MINIMUM }.keys
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                Log.w(TAG, "visits on $label", e)
+            }
+            delay(30_000)
+        }
+    }
+
     /** What the machine says about the keys that it doesn't use, by their ids, as far as someone wanted to know. */
     val access = mutableStateMapOf<String, Access>()
 
@@ -138,7 +157,10 @@ class Connection(private val model: Model, saved: Saved) {
             pause()
             forget()
         }
-        if (moved) access.clear()
+        if (moved) {
+            access.clear()
+            visits.clear()
+        }
         if (new.on && (moved || other || link.value == Link.Off)) connect()
     }
 

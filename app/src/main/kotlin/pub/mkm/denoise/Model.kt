@@ -14,6 +14,8 @@ import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.core.content.edit
+import java.time.LocalDate
+import java.time.LocalDateTime
 import java.util.Base64
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
@@ -92,6 +94,47 @@ class Model(private val context: Context) {
     private fun keep(folds: Folds) {
         this.folds = folds
         prefs.edit { putString(FOLDS, folds.write()) }
+    }
+
+    /** The text in the filter under the list of Spaces. It stays when the filter is off. */
+    var filter by mutableStateOf(prefs.getString(FILTER, "")!!)
+        private set
+    var filterOff by mutableStateOf(prefs.getBoolean(FILTER_OFF, false))
+        private set
+
+    fun filter(text: String, off: Boolean = false) {
+        filter = text
+        filterOff = off
+        prefs.edit { putString(FILTER, text).putBoolean(FILTER_OFF, off) }
+    }
+
+    /** The Spaces opened on this phone, by [Seen.place], the last one first. */
+    var recent = prefs.getString(RECENT, "")!!.lines().filter { it.isNotEmpty() }
+        private set
+
+    private fun keepRecent(recent: List<String>) {
+        this.recent = recent
+        prefs.edit { putString(RECENT, recent.joinToString("\n")) }
+    }
+
+    /** How many seconds each Space was on this phone's screen, by day and [Seen.place]: "2026-12-24 1 default/name". */
+    private val visits = context.getSharedPreferences("visits", Context.MODE_PRIVATE)
+
+    /** Counts the Space at [place] as visited while it is on screen. Doesn't return. */
+    suspend fun visit(place: String) {
+        keepRecent((listOf(place) + (recent - place)).take(200))
+        while (true) {
+            delay(5_000)
+            val key = "${Days.of(LocalDateTime.now())} $place"
+            visits.edit { putInt(key, visits.getInt(key, 0) + 5) }
+        }
+    }
+
+    /** The Spaces of [connection], by id, visited on [day], on the Mac or on this phone. */
+    fun visited(connection: Connection, day: LocalDate): Set<String> {
+        val here = "$day ${connection.id} "
+        return connection.visits[day].orEmpty() +
+            visits.all.filter { (k, v) -> k.startsWith(here) && v as Int >= Days.MINIMUM }.keys.map { it.removePrefix(here) }
     }
 
     /** All special keys. The first ones are in the bar under a terminal. */
@@ -240,6 +283,8 @@ class Model(private val context: Context) {
         prefs.edit { remove(HOST_KEY + connection.saved.address) }
         keep(interactive.filterNot { it.startsWith("${connection.id} ") }.toSet())
         keep(folds.without(connection.id))
+        keepRecent(recent.filterNot { it.startsWith("${connection.id} ") })
+        visits.edit { visits.all.keys.filter { it.split(" ")[1] == connection.id }.forEach { remove(it) } }
         store()
     }
 
@@ -277,6 +322,9 @@ class Model(private val context: Context) {
         const val FACE = "face"
         const val INTERACTIVE = "interactive"
         const val FOLDS = "folds"
+        const val FILTER = "filter"
+        const val FILTER_OFF = "filter off"
+        const val RECENT = "recent"
 
         /** The special keys. */
         const val KEYS = "keys"

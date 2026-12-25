@@ -50,6 +50,13 @@ Coding agents run for a long time in dense. They stop when they need an answer, 
 
 **Spaces.** The first screen is the Space tree. Each row has the title, subtitle, badges and state dot. Folding a row only changes the phone, which remembers it. A row that you didn't fold or unfold on the phone is as it is in dense. A "Needs you" section at the top lists the programs that are blocked, failed, or done and not looked at yet, with the program's own message, such as "Run make test?". Each Host has its own part of the list, which can be folded, too. With more than one connection, so has each connection, and "Needs you" has the programs of all of them. The menu makes a new Space.
 
+**Finding a Space.** There are two ways, both always on screen with the tree. Both look at all connections.
+
+- **Go to a Space**, at the top, is dense's Open Space (⌘K). Type a part of a name and tap the Space, or press Go for the first one. Before you type, it lists the Spaces you opened last on this phone. It also looks at what is above a Space, at tags, and at pasted links, and it finds folded Spaces.
+- **The filter**, at the bottom as in dense, narrows the tree and "Needs you", and stays until you clear it. It understands what dense's filter does: a part of a title, `#tag`, a pasted link, `@today`, `@yesterday` and `@2026-12-11`. Buttons above the field put in the day, so you don't have to type it. A tap on its icon switches it off and on. While it is on, everything is unfolded, and your folds come back after it.
+
+A Space's own screen has neither, to leave the room to the terminal.
+
 **A Space.** Tapping one shows its tabs. Swiping moves between them. One line above them has the Space's name, as far as it fits, and the tabs: dense's icon for what each one shows, and its number. A dot marks a tab whose program works or needs you. Tapping the name shows it whole, with the titles of the tabs below it, to tap. There you can also rename the Space. The menu makes a new terminal, a new web tab, or a Space inside this one. It also renames the Space and the tab on screen. A tab without a title shows the one its program sets. What dense shows in boxes beside the tree, such as dowt's panel, comes after the tabs.
 
 **A terminal.** Under it is a bar. At its left end a button shows which of two modes the terminal is in, and changes it:
@@ -110,7 +117,8 @@ Android stops the connections of apps that are not on screen. A foreground servi
 - An older dennet may not know a resource, such as `extensions`. That list is then empty.
 - Objects with a `deletionTimestamp` are hidden, as dense does.
 - "Needs you" comes from `status.programStatus` on each Den.
-- Nothing is stored on the phone except the connections, the font and its size, the theme and the key. The last tree seen stays on screen while reconnecting, under a line that says it may be old.
+- Nothing is stored on the phone except the connections, the font and its size, the theme, what is folded, the filter, which Spaces you opened and for how long, and the keys. The last tree seen stays on screen while reconnecting, under a line that says it may be old.
+- `@today` needs to know which Spaces you worked in. dense writes that in its settings on the Mac, not in dennet. While the filter names a day, denoise reads it on each connected Mac, with `defaults read pub.mkm.dense dense.visits.<day>`, every 30 seconds. It adds the Spaces that were on the phone's own screen for 10 seconds or more. dense doesn't see those.
 - New Spaces, tabs and Dens are made with the same requests that dense makes.
 
 ### Terminals, from den
@@ -208,7 +216,7 @@ The phone's key opens a shell on your Mac. Whoever can use it can do anything yo
 
 **M3: other machines.** Built. Hosts, through `ssh -W` on the Mac. *Done when a Host's terminal opens on the phone.*
 
-**After that.** Built: new tabs and new Spaces, alerts, Extension panels, web tabs, copying text from a terminal, themes, several connections, several SSH keys.
+**After that.** Built: new tabs and new Spaces, alerts, Extension panels, web tabs, copying text from a terminal, themes, several connections, several SSH keys, the quick switch and the filter.
 
 "Built" means that the code is there and tested without a phone. It becomes "Done" when it has worked on a real phone.
 

@@ -22,13 +22,16 @@ import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
@@ -41,6 +44,8 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.launch
+import java.time.LocalDateTime
 
 /** The color of a dot or a badge, by dense's names and its panels' names for them. */
 @Composable
@@ -153,21 +158,37 @@ private sealed interface Line {
     }
 }
 
-/** With [several] connections, each has its own part. That can be folded, and the part of a Host, too. */
-private fun lines(all: List<Seen>, several: Boolean, folds: Folds): List<Line> = buildList {
-    val needs = all.flatMap { on -> on.world.needsYou().map { Line.Needy(on, it) } }.sortedByDescending { it.need.urgency }
+/**
+ * With [several] connections, each has its own part. That can be folded, and the part of a Host, too.
+ * [filter] picks the rows to show. While there is one, nothing hides behind a fold, and a part
+ * without any rows is left out.
+ */
+private fun lines(all: List<Seen>, several: Boolean, folds: Folds, filter: ((Seen, List<World.Row>) -> List<World.Row>)?): List<Line> = buildList {
+    val trees = all.associateWith { on ->
+        (listOf(null) + on.world.hosts.keys).associateWith { host ->
+            if (filter == null) on.world.rows(host) { folds.open(on.place(it), !it.collapsed) } else filter(on, on.world.rows(host) { true })
+        }
+    }
+    val kept = trees.flatMapTo(mutableSetOf()) { (on, hosts) -> hosts.values.flatten().map { on.place(it.space) } }
+    // Without a filter, what hides behind a fold can need you, too.
+    val needs = all.flatMap { on -> on.world.needsYou().map { Line.Needy(on, it) } }.filter { filter == null || it.on.place(it.need.space) in kept }
+        .sortedByDescending { it.need.urgency }
     if (needs.isNotEmpty()) {
         add(Line.Title("needs", "Needs you"))
         addAll(needs)
         if (!several) add(Line.Title("spaces", "All Spaces"))
     }
+    if (filter != null && kept.isEmpty() && all.any { it.world.loaded }) add(Line.Note("none", "No Space matches the filter."))
     for (on in all) {
         val id = on.connection.id
+        val trees = trees.getValue(on)
         if (several) {
-            val open = folds.open(Folds.machine(id), true)
-            add(Line.Machine(on, open))
+            val open = filter != null || folds.open(Folds.machine(id), true)
             // One unlock is for all, so that is said once, at the top.
-            if (on.link != Link.Locked && (on.link !is Link.On || on.connection.problem.isNotEmpty())) add(Line.State(on))
+            val state = on.link != Link.Locked && (on.link !is Link.On || on.connection.problem.isNotEmpty())
+            // A machine that is down stays: what you look for may be there.
+            if (filter == null || state || !on.world.loaded || trees.values.any { it.isNotEmpty() }) add(Line.Machine(on, open))
+            if (state) add(Line.State(on))
             if (!open) continue
         }
         val world = on.world
@@ -175,10 +196,11 @@ private fun lines(all: List<Seen>, several: Boolean, folds: Folds): List<Line> =
             if (on.link is Link.On) add(Line.Note("loading $id", "Loading…"))
             continue
         }
-        fun rows(host: String?) = world.rows(host) { folds.open(on.place(it), !it.collapsed) }.mapTo(this) { Line.Branch(on, it) }
+        fun rows(host: String?) = trees.getValue(host).mapTo(this) { Line.Branch(on, it) }
         rows(null)
         for (host in world.hosts.keys) {
-            val open = folds.open(Folds.host(id, host), true)
+            if (filter != null && trees.getValue(host).isEmpty()) continue
+            val open = filter != null || folds.open(Folds.host(id, host), true)
             add(Line.Host(on, host, open))
             if (!open) continue
             if (world.hasSpaces(host)) rows(host) else add(Line.Note("wait $id $host", "Not reached yet"))
@@ -190,12 +212,13 @@ private fun lines(all: List<Seen>, several: Boolean, folds: Folds): List<Line> =
  * The Space trees of all connections, below what needs the user. [place] is how far it is
  * scrolled. Folding something only changes the phone: a Mac's tree stays as it is. [last] is the
  * [Seen.place] of the Space to mark, the one the user comes back from. [seek] says, once,
- * whether to scroll to it.
+ * whether to scroll to it. [jump] opens a Space by another way than the tree.
  */
 @Composable
 fun SpacesScreen(
     model: Model, all: List<Seen>, place: LazyListState, last: String?, seek: () -> Boolean,
     unlock: () -> Unit, setAlerts: (Boolean) -> Unit, settings: () -> Unit, details: (Connection) -> Unit, open: (Connection, Space, Tab?) -> Unit,
+    jump: (Connection, Space) -> Unit,
 ) {
     val shown = all.filter { it.connection.saved.on }
     val several = shown.size > 1
@@ -207,9 +230,21 @@ fun SpacesScreen(
         }
     }
 
+    var switching by rememberSaveable { mutableStateOf(false) }
+    if (switching) return QuickSwitch(shown, model.recent, { switching = false }, jump)
+
+    val today = Days.of(LocalDateTime.now())
+    val filter = if (model.filterOff) "" else model.filter.trim()
+    val days = Days.all(filter, today)
+    val macs = shown.mapNotNull { on -> (on.link as? Link.On)?.let { on.connection to it.mac } }
+    val visible by model.visible.collectAsState()
+    LaunchedEffect(days, macs, visible) { if (visible) for ((on, mac) in macs) launch { on.followVisits(days, mac) } }
+
     Column(Modifier.fillMaxSize()) {
-        Row(Modifier.fillMaxWidth().padding(start = 16.dp), verticalAlignment = Alignment.CenterVertically) {
-            Text("Spaces", Modifier.weight(1f).semantics { heading() }, style = MaterialTheme.typography.titleLarge)
+        Row(Modifier.fillMaxWidth().padding(start = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+            Surface({ switching = true }, Modifier.weight(1f), enabled = shown.any { it.world.loaded }, shape = CircleShape, color = MaterialTheme.colorScheme.surfaceVariant) {
+                Text("Go to a Space…", Modifier.padding(horizontal = 16.dp, vertical = 10.dp), MaterialTheme.colorScheme.onSurfaceVariant)
+            }
             Menu(
                 *listOfNotNull<Pair<String, () -> Unit>>(
                     only?.let { "New Space…" to { asking = it.connection } },
@@ -226,7 +261,9 @@ fun SpacesScreen(
             only != null -> Banner(only.connection, only.link, unlock) { details(only.connection) }
             locked.isNotEmpty() -> Banner("Unlock the phone's key to connect to ${locked.joinToString { it.connection.label }}.", "Unlock", unlock)
         }
-        val lines = lines(shown, several, model.folds)
+        val lines = lines(shown, several, model.folds, if (filter.isEmpty()) null else { on, rows -> filterRows(rows, filter, today) { model.visited(on.connection, it) } })
+        // While filtering, everything is open. A fold would do nothing now, and surprise later.
+        val fold = { name: String, open: Boolean, usual: Boolean -> if (filter.isEmpty()) model.fold(name, open, usual) }
         LaunchedEffect(Unit) {
             if (!seek()) return@LaunchedEffect
             val seen = snapshotFlow { place.layoutInfo.visibleItemsInfo }.first { it.isNotEmpty() }
@@ -234,23 +271,24 @@ fun SpacesScreen(
             val at = lines.indexOfFirst { it is Line.Branch && it.leadsTo(last) }
             if (at >= 0) place.scrollToItem((at - 3).coerceAtLeast(0))
         }
-        LazyColumn(Modifier.fillMaxSize(), place) {
+        LazyColumn(Modifier.fillMaxWidth().weight(1f), place) {
             items(lines, { it.key }, { it::class }) { line ->
                 when (line) {
                     is Line.Title -> Header(line.text)
                     is Line.Note -> Text(line.text, Modifier.padding(horizontal = 16.dp, vertical = 8.dp), style = MaterialTheme.typography.bodySmall)
-                    is Line.Machine -> Machine(line.on, line.open, { model.fold(line.key, !line.open, true) }, { asking = line.on.connection }) { details(line.on.connection) }
-                    is Line.Host -> HostRow(if (several) "${line.on.connection.label} › ${line.name}" else line.name, line.open) { model.fold(line.key, !line.open, true) }
+                    is Line.Machine -> Machine(line.on, line.open, { fold(line.key, !line.open, true) }, { asking = line.on.connection }) { details(line.on.connection) }
+                    is Line.Host -> HostRow(if (several) "${line.on.connection.label} › ${line.name}" else line.name, line.open) { fold(line.key, !line.open, true) }
                     is Line.State -> Banner(line.on.connection, line.on.link, unlock) { details(line.on.connection) }
                     is Line.Needy -> NeedCard(line.on.world, line.need, line.on.connection.label.takeIf { several }, line.leadsTo(last)) {
                         open(line.on.connection, line.need.space, line.need.tab)
                     }
-                    is Line.Branch -> Branch(line.on.world, line.row, line.leadsTo(last), { model.fold(line.on.place(line.row.space), !line.row.open, !line.row.space.collapsed) }) {
+                    is Line.Branch -> Branch(line.on.world, line.row, line.leadsTo(last), { fold(line.on.place(line.row.space), !line.row.open, !line.row.space.collapsed) }) {
                         open(line.on.connection, line.row.space, null)
                     }
                 }
             }
         }
+        FilterBar(model, today)
     }
 }
 
