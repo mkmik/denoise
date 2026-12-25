@@ -133,8 +133,9 @@ fun TerminalTab(model: Model, connection: Connection, on: Link.On?, world: World
             screen.open(Screen.Wish(on.mac, session.socket, session.pid, via, ours)) { latestFit }
         }
     }
-    LaunchedEffect(ours, composing, sizing, screen.attached) {
-        if (!ours) return@LaunchedEffect
+    LaunchedEffect(ours, active, composing, sizing, screen.attached) {
+        // The keyboard closes when the user leaves.
+        if (!ours || !active) return@LaunchedEffect
         val fits = snapshotFlow { latestFit }
         // The lines wrap anew while the slider moves, but not for each step: the program has to keep up.
         if (sizing) fits.collect {

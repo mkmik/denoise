@@ -136,6 +136,9 @@ class Screen(private val colors: TerminalColors?, private val face: () -> Face, 
     /** The size that the terminal really has, as columns and rows, once we know. */
     private val size = MutableStateFlow<Pair<Int, Int>?>(null)
 
+    /** Whether the user has just come back to it, and we don't know yet whether someone else set the size meanwhile. */
+    private var back = false
+
     /** How many places have its picture on screen. Two are side by side during a swipe, but only one is in [front]. */
     private var showing = 0
     val shown get() = showing > 0
@@ -149,6 +152,7 @@ class Screen(private val colors: TerminalColors?, private val face: () -> Face, 
 
     /** The size we asked for while typing, or null. */
     private var fit: Fit? = null
+    private val ours get() = fit?.run { cols to rows }
 
     /** The sizes we asked for in this connection, as columns and rows. */
     private val asked = mutableSetOf<Pair<Int, Int>>()
@@ -158,16 +162,22 @@ class Screen(private val colors: TerminalColors?, private val face: () -> Face, 
 
     /** Connects, and stays connected. [fit] is asked for the size when [Wish.typing]. */
     fun open(wish: Wish, fit: () -> Fit) {
+        if (!front) back = attached && wish == this.wish && wish.typing
+        // Coming back is using it, so it gets our size again if someone else set another one.
+        val lost = !front && back && tellsSize && size.value != ours
         looking.value = true
-        connect(wish, fit)
+        connect(wish, fit, anew = lost)
     }
 
-    /** The user looks at something else. It stays connected, but the Mac gets its size back. */
+    /**
+     * The user looks at something else. It keeps its size, and stays connected. When it gave the size
+     * back, the program would draw everything anew, now and when the user comes back, and maybe
+     * nobody is at the Mac.
+     */
     fun leave() {
         looking.value = false
         taken = false
         waiting = null
-        wish?.takeIf { connected && it.typing }?.let { w -> connect(w.copy(typing = false)) { throw IllegalStateException() } }
     }
 
     fun disconnect() {
@@ -175,8 +185,8 @@ class Screen(private val colors: TerminalColors?, private val face: () -> Face, 
         problem = ""
     }
 
-    private fun connect(new: Wish, fit: () -> Fit) {
-        if (connected && new == wish) return
+    private fun connect(new: Wish, fit: () -> Fit, anew: Boolean) {
+        if (connected && new == wish && !anew) return
         val old = job
         wish = new
         problem = ""
@@ -227,6 +237,7 @@ class Screen(private val colors: TerminalColors?, private val face: () -> Face, 
     private suspend fun follow(w: Wish, fit: Fit?) = coroutineScope {
         this@Screen.fit = fit
         size.value = null
+        back = false
         asked.clear()
         // Typed into an earlier connection: the user saw it go nowhere.
         while (out.tryReceive().isSuccess) { }
@@ -278,9 +289,11 @@ class Screen(private val colors: TerminalColors?, private val face: () -> Face, 
             } finally {
                 attached = false
                 helpers.forEach { it.cancel() }
-                // Gives the size back to the Mac at once.
+                // Only a user who stops interacting is done with it. Otherwise it keeps its size, so
+                // that nothing is drawn anew when they come back.
+                val done = w.typing && wish?.typing == false
                 withContext(NonCancellable) {
-                    withTimeoutOrNull(500) { runCatching { s.write(Den.frame(Den.DETACH)) } }
+                    withTimeoutOrNull(500) { runCatching { s.write(Den.frame(Den.DETACH, if (done) ByteArray(0) else Den.KEEP_SIZE)) } }
                 }
             }
         }
@@ -291,8 +304,12 @@ class Screen(private val colors: TerminalColors?, private val face: () -> Face, 
         do {
             try {
                 val sizes = w.mac.sizes(w.pid, w.via)
-                if (front) sizes.collect { size.value = it }
-                else if (size.value == null) size.value = sizes.firstOrNull()
+                if (front) sizes.collect {
+                    // What came meanwhile is drawn for another size. Connecting anew also takes the size.
+                    if (back && it != ours && it !in asked) throw Resized()
+                    back = false
+                    size.value = it
+                } else if (size.value == null) size.value = sizes.firstOrNull()
             } catch (e: IOException) {
                 Log.w(TAG, "terminal's size", e)
             }
@@ -300,7 +317,7 @@ class Screen(private val colors: TerminalColors?, private val face: () -> Face, 
         } while (front)
     }
 
-    /** Notices when someone else sets the size. */
+    /** Notices when someone else sets the size. While the user is away, that is fine. */
     private suspend fun mind(): Nothing = size.collectLatest { now ->
         if (now == null) return@collectLatest
         if (fit == null) {
@@ -309,8 +326,8 @@ class Screen(private val colors: TerminalColors?, private val face: () -> Face, 
             return@collectLatest
         }
         // It can also be on its way to the size that we asked for last.
-        if (now != fit?.run { cols to rows } && now in asked) delay(2_000)
-        if (now != fit?.run { cols to rows }) taken = true
+        if (now != ours && now in asked) delay(2_000)
+        if (now != ours && front) taken = true
     }
 
     /** The user wants the terminal back, in the phone's size. */
