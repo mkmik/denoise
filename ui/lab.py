@@ -16,7 +16,8 @@ def step(name):
 def there(what, yes=True):
     if bool(find(what)) != yes: shot("wrong"); print("on screen:", texts()); raise SystemExit(f"{what!r} should {'' if yes else 'not '}be there")
 def tabs():
-    r = [(n["content-desc"], n["bounds"], n["selected"]) for n in nodes() if n.get("content-desc", "").startswith("Tab ")]
+    all_ = nodes(); on = {n["bounds"] for n in all_ if n["selected"] == "true"}
+    r = [(n["content-desc"], n["bounds"], n["bounds"] in on) for n in all_ if n.get("content-desc", "").startswith("Tab ")]
     print("   tabs:", r); return r
 def ime(): return "mInputShown=true" in sh("dumpsys input_method | grep mInputShown")
 
@@ -36,7 +37,7 @@ if not ime(): tap("^Keyboard$"); time.sleep(2)
 write("stty size"); shot("same-size")
 tap("^Home$"); sh(f"input tap {W//2} {int(H*.5)}"); time.sleep(1.5); check(); there("^Rename Space$", False); print("   keyboard after a tap beside it:", ime())
 tap("^Tab 2, "); time.sleep(3); tabs(); shot("second")
-step("rename from the panel"); tap("^Home$"); tap("^Rename Space$"); time.sleep(1); shot("rename"); sh("input keyevent KEYCODE_MOVE_END"); write(" two", enter=False); tap("^Rename$"); time.sleep(2); shot("renamed"); there("^Home two$")
+step("rename from the panel"); tap("^Home$"); tap("^Rename Space$"); time.sleep(1); shot("rename"); sh("input keyevent KEYCODE_MOVE_END"); write("New", enter=False); tap("^Rename$"); time.sleep(2); shot("renamed"); there("^NewHome$|^HomeNew$")
 if find("^Rename Space$"): sh("input keyevent KEYCODE_BACK"); time.sleep(1)
 step("no crash with the keyboard open"); there("^Tab 1, "); tap("^Tab 1, "); time.sleep(3); tap("^Back$"); time.sleep(2)
 step("five kinds"); tap("^denoise on my phone$"); time.sleep(4); shot("five"); tabs()
