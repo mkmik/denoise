@@ -57,6 +57,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -86,14 +87,15 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.collectLatest
 
 /**
  * A terminal tab. It starts out reading: the terminal keeps the size it has on the Mac. Typing
  * makes it fit the phone. [active] means that the user is looking at it; see [Terminals] for what
- * happens to the others.
+ * happens to the others. [sizing] means that the user is choosing the size of the letters.
  */
 @Composable
-fun TerminalTab(model: Model, connection: Connection, on: Link.On?, world: World, tab: Tab, active: Boolean, openUrl: (String) -> Unit) {
+fun TerminalTab(model: Model, connection: Connection, on: Link.On?, world: World, tab: Tab, active: Boolean, sizing: Boolean, openUrl: (String) -> Unit) {
     val session = world.session(tab)
     val via = world.ssh(tab.ns)
     val screen = remember(tab.id) { model.terminals.get(connection.id, tab.id) }
@@ -119,16 +121,26 @@ fun TerminalTab(model: Model, connection: Connection, on: Link.On?, world: World
 
     LaunchedEffect(on, session?.socket, session?.running, typing, active, room == IntSize.Zero) {
         if (!active) return@LaunchedEffect screen.leave()
-        // Now it is the last one used.
-        model.terminals.get(connection.id, tab.id)
+        model.terminals.use(connection.id, tab.id)
         if (on != null && room != IntSize.Zero && session?.running == true) {
             screen.open(Screen.Wish(on.mac, session.socket, session.pid, via, typing)) { latestFit }
         }
     }
-    LaunchedEffect(fit, typing, composing, screen.attached) {
-        delay(150)
-        // The keyboard for messages can be a bit taller or lower than the one for the terminal.
-        if (typing) screen.resize(fit, loose = composing)
+    // The size of the letters only counts when the terminal fits the phone.
+    LaunchedEffect(sizing, active) { if (sizing && active) typing = true }
+    LaunchedEffect(typing, composing, sizing, screen.attached) {
+        if (!typing) return@LaunchedEffect
+        val fits = snapshotFlow { latestFit }
+        // The lines wrap anew while the slider moves, but not for each step: the program has to keep up.
+        if (sizing) fits.collect {
+            screen.resize(it, loose = false)
+            delay(80)
+        }
+        // Waits until the keyboard has stopped moving. The one for messages can be a bit taller or lower than the one for the terminal.
+        else fits.collectLatest {
+            delay(150)
+            screen.resize(it, loose = composing)
+        }
     }
 
     val keys = remember(screen) { Keys(screen::send) { screen.vt } }
@@ -154,7 +166,7 @@ fun TerminalTab(model: Model, connection: Connection, on: Link.On?, world: World
         // The padding comes before the size is taken, so that [fit] counts only the cells inside it.
         Box(Modifier.weight(1f).fillMaxWidth().padding(2.dp).onSizeChanged { room = it }) {
             if (typing) AndroidView({ KeyView(it, keys).also { v -> keys.view = v } }, Modifier.size(1.dp))
-            Picture(model, screen, typing, { if (composing) messageHeight else 0 }, textSize, openUrl) { if (typing) keys.view?.show() }
+            Picture(model, screen, typing, sizing, { if (composing) messageHeight else 0 }, textSize, openUrl) { if (typing) keys.view?.show() }
             // Over an old picture, says only what is wrong: the new one is on its way.
             val note = when {
                 session == null -> "This terminal is gone"
@@ -223,7 +235,7 @@ private const val UNDER_CURSOR = 3
 
 /** [covered] is how much of the bottom is behind something else. */
 @Composable
-private fun Picture(model: Model, screen: Screen, typing: Boolean, covered: () -> Int, textSize: Float, openUrl: (String) -> Unit, onTap: () -> Unit) {
+private fun Picture(model: Model, screen: Screen, typing: Boolean, sizing: Boolean, covered: () -> Int, textSize: Float, openUrl: (String) -> Unit, onTap: () -> Unit) {
     val vt = screen.vt ?: return
     var size by remember { mutableStateOf(Size.Zero) }
     var zoom by remember { mutableFloatStateOf(1f) }
@@ -234,7 +246,12 @@ private fun Picture(model: Model, screen: Screen, typing: Boolean, covered: () -
     var copying by remember { mutableStateOf<String?>(null) }
     val scale: () -> Float = {
         val whole = size.width / vt.bitmap.width
-        if (typing) minOf(textSize / vt.textSize, whole) else whole * zoom
+        when {
+            // At once. The right end may be cut off until the lines are wrapped anew.
+            typing && sizing -> textSize / vt.textSize
+            typing -> minOf(textSize / vt.textSize, whole)
+            else -> whole * zoom
+        }
     }
     val place: (Offset) -> Offset = { p ->
         val s = scale()
@@ -284,7 +301,7 @@ private fun Picture(model: Model, screen: Screen, typing: Boolean, covered: () -
                 contentDescription = "Terminal. $spoken"
                 onLongClick("Select text") { copying = vt.copy(); true }
             }
-            .pointerInput(vt, typing, textSize) {
+            .pointerInput(vt, typing, sizing, textSize) {
                 detectTapGestures(onLongPress = { copying = vt.copy() }, onPress = { finger = it }) { at ->
                     val (x, y) = cellAt(at)
                     vt.link(x, y)?.let(openUrl) ?: onTap()
@@ -293,7 +310,7 @@ private fun Picture(model: Model, screen: Screen, typing: Boolean, covered: () -
             .scrollable(rememberScrollableState { drag(it); it }, Orientation.Vertical)
             .transformable(
                 rememberTransformableState { center, z, move, _ ->
-                    if (typing) model.zoomFont(z)
+                    if (typing) model.chooseFont(model.font * z)
                     else {
                         val from = corner()
                         val old = zoom

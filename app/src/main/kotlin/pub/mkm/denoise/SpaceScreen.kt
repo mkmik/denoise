@@ -38,7 +38,7 @@ private enum class New(val title: String, val label: String) {
 /** One Space: its tabs, side by side. [wanted] is the id of the tab to show, until it is shown. */
 @Composable
 fun SpaceScreen(
-    model: Model, connection: Connection, world: World, link: Link, space: Space, wanted: String?, shown: () -> Unit, visible: Boolean,
+    model: Model, connection: Connection, world: World, link: Link, space: Space, wanted: String?, shown: () -> Unit, visible: Boolean, sizing: Boolean,
     unlock: () -> Unit, details: () -> Unit, back: () -> Unit, open: (Space, Tab?) -> Unit, openTab: (String) -> Unit, openUrl: (String) -> Unit,
 ) {
     val tabs = world.tabs(space)
@@ -99,7 +99,7 @@ fun SpaceScreen(
             when {
                 tab.web != null -> WebTab(on, world, tab)
                 tab.extension.isNotEmpty() -> PanelTab(on, world, tab, active, openTab, openUrl)
-                else -> TerminalTab(model, connection, on, world, tab, active, openUrl)
+                else -> TerminalTab(model, connection, on, world, tab, active, sizing, openUrl)
             }
         }
     }

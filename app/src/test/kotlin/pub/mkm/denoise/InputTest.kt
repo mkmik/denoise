@@ -2,6 +2,7 @@ package pub.mkm.denoise
 
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -26,4 +27,14 @@ class InputTest {
         assertFalse(fit.near(fit.copy(cols = 47)))
         assertFalse(fit.near(fit.copy(textSize = 31f)))
     }
+
+    @Test
+    fun readsSizes() {
+        assertEquals(11.25f, parseSize("11.25"))
+        assertEquals(11.5f, parseSize(" 11,5 "))
+        for (no in listOf("", ".", "5.9", "31", "x", "NaN")) assertNull(no, parseSize(no))
+    }
+
+    @Test
+    fun writesSizes() = assertEquals(listOf("10", "12.5", "11.25", "12.35"), listOf(10f, 12.5f, 11.25f, 12.3478f).map(::sizeText))
 }

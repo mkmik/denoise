@@ -61,6 +61,16 @@ class Terminals(private val scope: CoroutineScope, private val colors: () -> Ter
     /** The terminal of the tab with id [tab] on the [connection] with that id. */
     fun get(connection: String, tab: String): Screen = screens.get("$connection $tab") { Screen(colors(), scope) }
 
+    /** The ids of the connection and the tab that the user looked at last. */
+    var last: Pair<String, String>? = null
+        private set
+
+    /** The user looks at this one now. */
+    fun use(connection: String, tab: String) {
+        get(connection, tab)
+        last = connection to tab
+    }
+
     /** Disconnects the one of [connection] that was looked at the longest ago. */
     fun makeRoom(connection: String) {
         screens.list(of(connection)).firstOrNull { it.connected && !it.front }?.disconnect()
@@ -254,7 +264,8 @@ class Screen(private val colors: TerminalColors?, private val scope: CoroutineSc
         if (!attached || old == null || fit == old || loose && fit.near(old)) return
         this.fit = fit
         out.trySend(Den.frame(Den.RESIZE, Den.size(fit.cols, fit.rows)))
-        if (!tellsSize) {
+        // den only answers when the number of cells changes. When it doesn't, only the letters do.
+        if (!tellsSize || vt?.cols == fit.cols && vt?.rows == fit.rows) {
             layout(fit.cols, fit.rows)
             changed.trySend(Unit)
         }

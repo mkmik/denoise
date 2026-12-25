@@ -30,7 +30,7 @@ import androidx.compose.ui.unit.dp
 
 /** The app's settings. A choice counts at once, so there is nothing to save. */
 @Composable
-fun SettingsScreen(model: Model, all: List<Seen>, edit: (Connection?) -> Unit, back: () -> Unit) {
+fun SettingsScreen(model: Model, all: List<Seen>, edit: (Connection?) -> Unit, chooseSize: () -> Unit, back: () -> Unit) {
     BackHandler(onBack = back)
     Column(Modifier.fillMaxSize()) {
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
@@ -41,6 +41,14 @@ fun SettingsScreen(model: Model, all: List<Seen>, edit: (Connection?) -> Unit, b
             Header("Connections")
             for (one in all) ConnectionRow(one, { model.save(one.connection.saved.copy(on = it)) }) { edit(one.connection) }
             TextButton({ edit(null) }, Modifier.padding(horizontal = 4.dp)) { Text("Add a connection…") }
+            Header("Terminals")
+            Row(
+                Modifier.fillMaxWidth().clickable(onClickLabel = "Change", onClick = chooseSize).heightIn(min = 48.dp).padding(horizontal = 16.dp),
+                Arrangement.SpaceBetween, Alignment.CenterVertically,
+            ) {
+                Text("Text size", style = MaterialTheme.typography.bodyLarge)
+                Text(sizeText(model.font), color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodyLarge)
+            }
             Header("Theme")
             Column(Modifier.selectableGroup()) {
                 for (theme in Theme.entries) Row(

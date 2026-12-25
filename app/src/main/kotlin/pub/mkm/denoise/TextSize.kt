@@ -1,0 +1,111 @@
+package pub.mkm.denoise
+
+import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.border
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Slider
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import java.util.Locale
+import kotlin.math.roundToInt
+
+/** The sizes that a terminal's letters can have, in sp. */
+val TEXT_SIZES = 6f..30f
+
+/** The size that [text] says, with a point or a comma, or null when it isn't one of [TEXT_SIZES]. */
+internal fun parseSize(text: String): Float? = text.trim().replace(',', '.').toFloatOrNull()?.takeIf { it in TEXT_SIZES }
+
+/** With as many decimals as it needs, and at most two. */
+internal fun sizeText(size: Float): String = "%.2f".format(Locale.ROOT, size).trimEnd('0').trimEnd('.')
+
+/**
+ * Chooses the [size] of the letters in terminals. It floats over the top of the screen, so that
+ * the terminal under it shows each change. With [sample] it brings its own text, for when no
+ * terminal is on screen.
+ */
+@Composable
+fun TextSizePanel(size: Float, sample: Boolean, modifier: Modifier, choose: (Float) -> Unit, done: () -> Unit) {
+    BackHandler(onBack = done)
+    // What is in the box while it is being typed. It may not be a size yet.
+    var typed by remember { mutableStateOf<String?>(null) }
+    val focus = LocalFocusManager.current
+    val colors = MaterialTheme.colorScheme
+    Surface(
+        modifier.fillMaxWidth().padding(8.dp), RoundedCornerShape(16.dp), colors.surfaceContainerHigh,
+        shadowElevation = 6.dp, border = BorderStroke(1.dp, colors.outlineVariant),
+    ) {
+        Column(Modifier.padding(start = 16.dp, end = 4.dp)) {
+            Row(Modifier.heightIn(min = 64.dp), Arrangement.spacedBy(8.dp), Alignment.CenterVertically) {
+                Text("A", Modifier.clearAndSetSemantics { }, fontSize = 13.sp)
+                // Half a size at a time. The box takes anything between.
+                Slider(
+                    size,
+                    {
+                        typed = null
+                        choose((it * 2).roundToInt() / 2f)
+                    },
+                    Modifier.weight(1f).semantics { contentDescription = "Text size" },
+                    valueRange = TEXT_SIZES,
+                )
+                Text("A", Modifier.clearAndSetSemantics { }, fontSize = 26.sp)
+                val text = typed ?: sizeText(size)
+                BasicTextField(
+                    value = text,
+                    onValueChange = {
+                        typed = it
+                        parseSize(it)?.let(choose)
+                    },
+                    modifier = Modifier.width(60.dp)
+                        .border(1.dp, if (parseSize(text) == null) colors.error else colors.outline, RoundedCornerShape(8.dp))
+                        .padding(8.dp)
+                        .onFocusChanged { if (!it.isFocused) typed = null }
+                        .semantics { contentDescription = "Text size, from 6 to 30" },
+                    textStyle = MaterialTheme.typography.bodyLarge.copy(color = colors.onSurface, textAlign = TextAlign.Center),
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal, imeAction = ImeAction.Done),
+                    keyboardActions = KeyboardActions(onDone = { focus.clearFocus() }),
+                    singleLine = true,
+                    cursorBrush = SolidColor(colors.primary),
+                )
+                TextButton({
+                    focus.clearFocus()
+                    done()
+                }) { Text("Done") }
+            }
+            if (sample) Text(SAMPLE, Modifier.padding(end = 12.dp, bottom = 12.dp), fontFamily = FontFamily.Monospace, fontSize = size.sp, lineHeight = (size * 1.2f).sp)
+        }
+    }
+}
+
+private const val SAMPLE = "$ git status\nOn branch main\nnothing to commit, working tree clean\n0O 1lI {} [] () => != # ~"

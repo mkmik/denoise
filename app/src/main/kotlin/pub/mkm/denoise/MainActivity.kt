@@ -40,6 +40,7 @@ import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.platform.LocalContext
@@ -61,6 +62,9 @@ class MainActivity : ComponentActivity() {
     private var tab by mutableStateOf<String?>(null)
     private var link by mutableStateOf<String?>(null)
     private var settings by mutableStateOf(false)
+
+    /** Whether the user is choosing the size of the letters in terminals. */
+    private var sizing by mutableStateOf(false)
 
     /** The id of the connection whose settings are on screen, [NEW] for a new one, or null. */
     private var editing by mutableStateOf<String?>(null)
@@ -85,6 +89,7 @@ class MainActivity : ComponentActivity() {
             last = savedInstanceState.getString(LAST)
             tab = savedInstanceState.getString(Alerts.TAB_ID)
             settings = savedInstanceState.getBoolean(SETTINGS)
+            sizing = savedInstanceState.getBoolean(SIZING)
             editing = savedInstanceState.getString(EDITING)
             added = savedInstanceState.getString(ADDED)
         }
@@ -97,7 +102,12 @@ class MainActivity : ComponentActivity() {
             }
             CompositionLocalProvider(LocalTheme provides theme, LocalContext provides context) {
                 MaterialTheme(theme.colors) {
-                    Surface(Modifier.fillMaxSize()) { Box(Modifier.safeDrawingPadding().imePadding()) { Content() } }
+                    Surface(Modifier.fillMaxSize()) { Box(Modifier.safeDrawingPadding().imePadding()) {
+                        Content()
+                        if (sizing && !settings && editing == null) TextSizePanel(
+                            model.font, space == null, Modifier.align(Alignment.TopCenter), model::chooseFont,
+                        ) { sizing = false }
+                    } }
                 }
             }
         }
@@ -121,6 +131,7 @@ class MainActivity : ComponentActivity() {
         space = "$connection ${intent.getStringExtra(Alerts.SPACE)}"
         tab = intent.getStringExtra(Alerts.TAB_ID)
         settings = false
+        sizing = false
         editing = null
         seek = true
     }
@@ -131,6 +142,7 @@ class MainActivity : ComponentActivity() {
         outState.putString(Alerts.TAB_ID, tab)
         outState.putString(LAST, last)
         outState.putBoolean(SETTINGS, settings)
+        outState.putBoolean(SIZING, sizing)
         outState.putString(EDITING, editing)
         outState.putString(ADDED, added)
     }
@@ -190,7 +202,7 @@ class MainActivity : ComponentActivity() {
         val edited = all.find { it.connection.id == editing }
         when {
             editing == NEW || edited != null -> key(editing) { Edit(edited, all) { editing = null } }
-            settings -> SettingsScreen(model, all, { editing = it?.id ?: NEW }) { settings = false }
+            settings -> SettingsScreen(model, all, { editing = it?.id ?: NEW }, ::chooseSize) { settings = false }
             all.isEmpty() -> Edit(null, all, null)
             here != null && (now != null || !here.world.loaded) -> {
                 val details = { editing = here.connection.id }
@@ -200,7 +212,7 @@ class MainActivity : ComponentActivity() {
                 }
                 // Keeps no state from one Space to the next.
                 key(space) {
-                    SpaceScreen(model, here.connection, here.world, here.link, now, tab, { tab = null }, visible, ::unlock, details, { space = null }, { to, at ->
+                    SpaceScreen(model, here.connection, here.world, here.link, now, tab, { tab = null }, visible, sizing, ::unlock, details, { space = null }, { to, at ->
                         open(here.connection, to, at)
                         seek = true
                     }, { openTab(here.connection, it) }) { link = it }
@@ -218,6 +230,16 @@ class MainActivity : ComponentActivity() {
             editing = it.id
         }, back,
     )
+
+    /** Leaves the settings for the terminal that was used last, because there you see what a size does. */
+    private fun chooseSize() {
+        settings = false
+        sizing = true
+        val (connection, id) = model.terminals.last ?: return
+        val on = model.connections.value.find { it.id == connection } ?: return
+        val world = on.world.value
+        if (on.link.value is Link.On && world.tabs[id]?.let(world::session)?.running == true) openTab(on, id)
+    }
 
     private fun open(on: Connection, to: Space, at: Tab?) {
         space = "${on.id} ${to.id}"
@@ -279,6 +301,7 @@ class MainActivity : ComponentActivity() {
 
     private companion object {
         const val SETTINGS = "settings"
+        const val SIZING = "sizing"
         const val LAST = "last"
         const val EDITING = "editing"
         const val ADDED = "added"
