@@ -92,7 +92,7 @@ flowchart LR
 
 dennet and every den listen on Unix sockets on the Mac. denoise reaches them by running `nc -U <socket>` there, which connects the command's input and output to the socket. All of these commands share one SSH connection to that Mac. sshd allows 10 of them at a time by default (`MaxSessions`): one for everything denoise asks dennet, one for each terminal it keeps open, and one for a panel. A web page from the Mac takes up to three.
 
-The last 8 terminals you looked at stay connected, on whichever machine they are, so going back to one is instant. When the Mac refuses to open one more, denoise disconnects the terminal you looked at the longest ago and tries again. That one keeps its last picture, and shows it while it connects again. A terminal that is only kept open never has the phone's size. A minute after you leave the app, denoise disconnects all terminals, because what programs write costs battery and data. The SSH connection itself, and what dennet says about your Spaces, stay.
+The last 7 terminals you looked at stay connected, on whichever machine they are, so going back to one is instant. When the Mac refuses to open one more, denoise disconnects the terminal you looked at the longest ago and tries again. That one keeps its last picture, and shows it while it connects again. A terminal that is only kept open never has the phone's size. A minute after you leave the app, denoise disconnects all terminals, because what programs write costs battery and data. The SSH connection itself, and what dennet says about your Spaces, stay.
 
 SSH is the only login. Neither dennet nor den gets a network port.
 
