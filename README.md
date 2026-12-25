@@ -53,21 +53,29 @@ denoise offers to ask for it when it can't reach the Mac.
 
 ## More machines
 
-Settings has a list of connections. Add one the same way as the first. All of
-them use the same key, so the new machine needs the same line in its
-`~/.ssh/authorized_keys`, and runs its own dennet.
+Settings has a list of connections. Add one the same way as the first. The new
+machine needs the line of the phone's key in its `~/.ssh/authorized_keys`, too,
+and runs its own dennet.
 
 A connection that you switch off there keeps its settings, but denoise doesn't
 connect to it or show its Spaces.
+
+## SSH keys
+
+The phone's key can't leave the phone, and works without asking: the phone's
+own screen lock protects it. If you want one that asks for your fingerprint
+when denoise connects, make it in Settings, under SSH keys. Its page shows on
+which machines it works. "Add and use" adds it to a machine and switches to it.
+The old key keeps working until you delete it.
 
 ## Staying connected
 
 denoise stays connected until you tap Disconnect, in its notification or in the
 menu. This uses some battery.
 
-The SSH key only works for a minute after you unlock it. So if the connection
-drops while the phone is locked, denoise can't connect again by itself. It does
-when you unlock the phone, or open denoise.
+If the connection drops, denoise connects again by itself. With a key that asks
+for your fingerprint, it can't while the phone is locked. Then it does so when
+you unlock the phone, or open denoise.
 
 "Alert me when a Space needs me" in the menu shows a notification when a
 program needs an answer. That works as long as denoise is connected.
