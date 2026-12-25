@@ -40,6 +40,8 @@ jobs:
           ssh-keygen -q -t ed25519 -N '' -f hostkey
           printf 'Port 2222\nHostKey %s/hostkey\nStrictModes no\nUsePAM no\nPidFile %s/sshd.pid\nAuthorizedKeysFile %s/.ssh/authorized_keys\n' "$PWD" "$PWD" "$HOME" > sshd_config
           /usr/sbin/sshd -f "$PWD/sshd_config" -E "$PWD/sshd.log"
+          ssh-keygen -q -t ed25519 -N '' -f "$HOME/.ssh/loop"; cat "$HOME/.ssh/loop.pub" >> "$HOME/.ssh/authorized_keys"
+          printf 'Host loop\n  HostName 127.0.0.1\n  Port 2222\n  User runner\n  IdentityFile ~/.ssh/loop\n  StrictHostKeyChecking no\n' >> "$HOME/.ssh/config"
           # A second machine, with another home, that keeps its keys elsewhere.
           mkdir -p "$HOME/other" && for d in .local .config .cache; do mkdir -p "$HOME/$d"; ln -s "$HOME/$d" "$HOME/other/$d"; done
           printf 'Port 2223\nHostKey %s/hostkey\nStrictModes no\nUsePAM no\nPidFile %s/sshd2.pid\nAuthorizedKeysFile %s/elsewhere\nSetEnv HOME=%s/other\n' "$PWD" "$PWD" "$HOME" "$HOME" > sshd2_config

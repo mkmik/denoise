@@ -182,3 +182,13 @@ apiVersion: den.mkm.pub/v1alpha1
 kind: Space
 metadata: {name: inside}
 spec: {title: Inside, parent: closed}
+---
+apiVersion: den.mkm.pub/v1alpha1
+kind: Host
+metadata: {name: attic}
+spec: {ssh: nobody@127.0.0.1}
+---
+apiVersion: den.mkm.pub/v1alpha1
+kind: Host
+metadata: {name: loop}
+spec: {ssh: loop}
