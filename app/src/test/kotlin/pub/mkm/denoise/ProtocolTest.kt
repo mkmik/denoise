@@ -131,6 +131,32 @@ class ProtocolTest {
     }
 
     @Test
+    fun whatATabShows() {
+        val shown = world(
+            "*/surfaces" to listOf(
+                obj("page", """{"web":{"url":"https://example.com"}}"""),
+                obj("browser", """{"web":{"url":"https://example.com","navigation":true}}"""),
+                obj("panel", """{"ui":{"extension":"dowt"}}"""),
+                obj("early", """{"terminal":{"den":"gone"}}"""),
+            ) + listOf("shell", "started", "titled", "spinning", "notes").map { obj(it, """{"terminal":{"den":"$it"}}""") },
+            "*/dens" to listOf(
+                obj("shell", """{"command":["/bin/zsh","-l"]}""", """{"title":"exedev@denbox: ~"}"""),
+                obj("started", """{"command":["/bin/zsh","-lic","claude --resume 1; exec /bin/zsh -l"]}"""),
+                obj("titled", "{}", """{"title":"✳ logo"}"""),
+                obj("spinning", "{}", """{"title":"⠐ logo"}"""),
+                obj("notes", """{"command":["vi","claude.md"]}""", """{"title":"✳"}"""),
+            ),
+        )
+        assertEquals(
+            mapOf(
+                "page" to Kind.PAGE, "browser" to Kind.BROWSER, "panel" to Kind.PANEL, "early" to Kind.TERMINAL, "shell" to Kind.TERMINAL,
+                "started" to Kind.AGENT, "titled" to Kind.AGENT, "spinning" to Kind.AGENT, "notes" to Kind.TERMINAL,
+            ),
+            shown.tabs.values.associate { it.name to shown.kind(it) },
+        )
+    }
+
+    @Test
     fun addresses() {
         assertEquals(Address("me", "mac", 22), Address.parse("me@mac"))
         assertEquals(Address("me", "mac.tail.net", 2222), Address.parse("me@mac.tail.net:2222"))

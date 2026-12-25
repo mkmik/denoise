@@ -60,6 +60,9 @@ data class Tab(
     val extension: String = "",
 ) : Obj
 
+/** What a tab shows. dense has an icon for each, too. */
+enum class Kind { TERMINAL, AGENT, BROWSER, PAGE, PANEL }
+
 /** What a program says it is doing. */
 data class Program(val id: String, val state: String, val title: String, val msg: String) {
     /** dense's word for the state dot. */
@@ -85,9 +88,19 @@ data class Session(
     val pid: Int = 0,
     val title: String = "",
     val programs: List<Program> = emptyList(),
+    val command: List<String> = emptyList(),
 ) : Obj {
     val running get() = phase == "Running" && socket.isNotEmpty()
+
+    /**
+     * Whether it runs a coding agent, by dense's rules (Den.agent in its SpaceStore.swift): a word of the
+     * command is one, or the title starts with a sign that Claude Code puts there, as in "✳ logo".
+     */
+    val agent get() = title.length > 1 && title[1] == ' ' && (title[0] in "✳✢✶✻✽◐◓◑◒" || title[0] in '\u2801'..'\u28FF') ||
+        command.any { arg -> arg.split(' ', '\t', '\n', ';', '&', '|').any { it.substringAfterLast('/') in AGENTS } }
 }
+
+private val AGENTS = setOf("claude", "codex")
 
 /** Another machine running dennet. Its objects show up in the namespace with its name. */
 data class Host(override val name: String, val ssh: String) : Obj {
@@ -136,6 +149,13 @@ class World(private val lists: Map<String, Map<String, Obj>> = emptyMap()) {
     fun tabs(space: Space): List<Tab> = tabsBySpace[space.id].orEmpty()
     fun session(tab: Tab): Session? = tab.den.ifEmpty { null }?.let { sessions["${tab.ns}/$it"] }
     fun title(tab: Tab): String = tab.title.ifEmpty { session(tab)?.title.orEmpty() }.ifEmpty { tab.extension }.ifEmpty { tab.name }
+
+    fun kind(tab: Tab): Kind = when {
+        tab.web != null -> if (tab.web.navigation) Kind.BROWSER else Kind.PAGE
+        tab.extension.isNotEmpty() -> Kind.PANEL
+        session(tab)?.agent == true -> Kind.AGENT
+        else -> Kind.TERMINAL
+    }
 
     private fun programs(tab: Tab) = session(tab)?.programs.orEmpty()
     fun dot(tab: Tab): String? = urgent(programs(tab).filterNot { it.background }.map { it.dot })
@@ -232,6 +252,7 @@ class World(private val lists: Map<String, Map<String, Obj>> = emptyMap()) {
                     o.ns, o.name, s.optString("phase"), s.optString("socket"), s.optInt("pid"), s.optString("title"),
                     s.optJSONArray("programStatus").objects()
                         .map { Program(it.optString("id"), it.optString("state"), it.optString("title"), it.optString("msg")) },
+                    o.spec.optJSONArray("command").strings(),
                 )
             },
             "hosts" to { o -> Host(o.name, o.spec.optString("ssh")) },

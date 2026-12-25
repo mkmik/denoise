@@ -48,7 +48,7 @@ Coding agents run for a long time in dense. They stop when they need an answer, 
 
 **Spaces.** The first screen is the Space tree. Each row has the title, subtitle, badges and state dot. Folding a row only changes the phone. A "Needs you" section at the top lists the programs that are blocked, failed, or done and not looked at yet, with the program's own message, such as "Run make test?". Each Host has its own part of the list. With more than one connection, each connection has its own part too, which can be folded, and "Needs you" has the programs of all of them. The menu makes a new Space.
 
-**A Space.** Tapping one shows its tabs. Swiping moves between them. The menu makes a new terminal, a new web tab, or a Space inside this one. It also renames the Space and the tab on screen. A tab without a title shows the one its program sets. What dense shows in boxes beside the tree, such as dowt's panel, comes after the tabs.
+**A Space.** Tapping one shows its tabs. Swiping moves between them. One line above them has the Space's name, as far as it fits, and the tabs: dense's icon for what each one shows, and its number. A dot marks a tab whose program works or needs you. Tapping the name shows it whole, with the titles of the tabs below it, to tap. There you can also rename the Space. The menu makes a new terminal, a new web tab, or a Space inside this one. It also renames the Space and the tab on screen. A tab without a title shows the one its program sets. What dense shows in boxes beside the tree, such as dowt's panel, comes after the tabs.
 
 **A terminal.** Under it is a bar. At its left end a button shows which of two modes the terminal is in, and changes it:
 

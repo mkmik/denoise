@@ -37,6 +37,7 @@ import java.net.Socket
 import java.net.SocketAddress
 import java.net.SocketException
 import java.net.SocketTimeoutException
+import java.util.concurrent.atomic.AtomicBoolean
 import javax.net.SocketFactory
 
 /** The Mac's host key is not the one we trust: [key] is new, or, if [changed], a different one. */
@@ -136,23 +137,26 @@ class Mac private constructor(private val ssh: SshClient, private val makeRoom: 
      * Runs [command]. When the caller is cancelled in the middle of this, it still goes on to the
      * end, and is then closed. cbssh can forget a session that it is told to cancel while it opens.
      * The Mac's answer then looks like a mistake to it, and it hangs up the whole connection.
+     * Only when the Mac refuses it does it stop there, to leave the room to those still wanted.
      */
     private suspend fun start(command: String): SshSession {
-        val opening = scope.async { open(command) }
+        val wanted = AtomicBoolean(true)
+        val opening = scope.async { open(command, wanted::get) }
         try {
             return opening.await()
         } catch (e: CancellationException) {
+            wanted.set(false)
             scope.launch { runCatching { opening.await() }.getOrNull()?.close() }
             throw e
         }
     }
 
-    private suspend fun open(command: String): SshSession {
+    private suspend fun open(command: String, wanted: () -> Boolean): SshSession {
         for (i in 0 until 20) {
             val s = ssh.openSession()
             if (s == null) {
                 // sshd refused, or nothing is there any more. What was closed takes a moment to end.
-                if (gone.isCompleted) break
+                if (gone.isCompleted || !wanted()) break
                 if (i % 5 == 0) makeRoom()
                 delay(100)
                 continue

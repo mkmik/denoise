@@ -2,18 +2,14 @@ package pub.mkm.denoise
 
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.material3.Button
-import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.PrimaryScrollableTabRow
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -25,9 +21,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalView
-import androidx.compose.ui.semantics.contentDescription
-import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.launch
 
@@ -74,54 +67,49 @@ fun SpaceScreen(
         if (obj is Tab) Ask("Rename Tab", "Title, or empty for the program's own", true, obj.title, "Rename", close, rename)
         else Ask("Rename Space", "Title", false, (obj as Space).title, "Rename", close, rename)
     }
+    // Whether the panel with the whole names is open.
+    var named by remember { mutableStateOf(false) }
+    val scope = rememberCoroutineScope()
+    // Again when the tabs change: a new tab arrives a moment after it is made.
+    LaunchedEffect(wanted, tabs.map { it.id }) {
+        val i = tabs.indexOfFirst { it.id == wanted }
+        if (i >= 0) {
+            pager.scrollToPage(i)
+            shown()
+        }
+    }
+    val current = pager.currentPage.coerceIn(0, maxOf(0, tabs.lastIndex))
+    val turn: (Int) -> Unit = { i ->
+        named = false
+        scope.launch { pager.animateScrollToPage(i) }
+    }
     Column(Modifier.fillMaxSize()) {
-        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-            TextButton(back, Modifier.semantics { contentDescription = "Back" }) { Text("‹", style = MaterialTheme.typography.titleLarge) }
-            Text(space.label, Modifier.weight(1f), style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            Dot(world.dot(space))
-            val tab = tabs.getOrNull(pager.currentPage)
+        SpaceHeader(world, space, tabs, current, named, back, { named = !named }, turn) { size ->
+            val tab = tabs.getOrNull(current)
             Menu(*buildList {
                 for (kind in New.entries) add("${kind.title}…" to { asking = kind })
                 add("Rename Space…" to { renaming = space })
                 if (tab != null) add("Rename Tab…" to { renaming = tab })
-            }.toTypedArray())
+            }.toTypedArray(), modifier = size)
         }
-        Banner(connection, link, unlock, details)
-        if (tabs.isEmpty()) {
-            Column(Modifier.fillMaxSize().padding(24.dp), Arrangement.spacedBy(12.dp), Alignment.CenterHorizontally) {
-                Text("This Space has no tabs.")
-                Button({ asking = New.TERMINAL }, enabled = on != null) { Text("New terminal…") }
-            }
-            return
-        }
-        val scope = rememberCoroutineScope()
-        // Again when the tabs change: a new tab arrives a moment after it is made.
-        LaunchedEffect(wanted, tabs.map { it.id }) {
-            val i = tabs.indexOfFirst { it.id == wanted }
-            if (i >= 0) {
-                pager.scrollToPage(i)
-                shown()
-            }
-        }
-        val current = pager.currentPage.coerceIn(tabs.indices)
-        PrimaryScrollableTabRow(current, edgePadding = 8.dp) {
-            tabs.forEachIndexed { i, tab ->
-                androidx.compose.material3.Tab(i == current, { scope.launch { pager.animateScrollToPage(i) } }, text = {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Dot(world.dot(tab))
-                        Text(world.title(tab).take(30), maxLines = 1, overflow = TextOverflow.Ellipsis)
+        // The TextPanel reaches below the header. It must not hide the letters that it changes.
+        Box(Modifier.weight(1f).padding(top = if (sizing) 56.dp else 0.dp)) {
+            Column(Modifier.fillMaxSize()) {
+                Banner(connection, link, unlock, details)
+                if (tabs.isEmpty()) Column(Modifier.fillMaxSize().padding(24.dp), Arrangement.spacedBy(12.dp), Alignment.CenterHorizontally) {
+                    Text("This Space has no tabs.")
+                    Button({ asking = New.TERMINAL }, enabled = on != null) { Text("New terminal…") }
+                } else HorizontalPager(pager, Modifier.weight(1f), key = { tabs.getOrNull(it)?.id ?: it }) { i ->
+                    val tab = tabs.getOrNull(i) ?: return@HorizontalPager
+                    val active = visible && pager.settledPage == i
+                    when {
+                        tab.web != null -> WebTab(on, world, tab)
+                        tab.extension.isNotEmpty() -> PanelTab(on, world, tab, active, openTab, openUrl)
+                        else -> TerminalTab(model, connection, on, world, tab, active, sizing, openUrl)
                     }
-                })
+                }
             }
-        }
-        HorizontalPager(pager, Modifier.weight(1f), key = { tabs.getOrNull(it)?.id ?: it }) { i ->
-            val tab = tabs.getOrNull(i) ?: return@HorizontalPager
-            val active = visible && pager.settledPage == i
-            when {
-                tab.web != null -> WebTab(on, world, tab)
-                tab.extension.isNotEmpty() -> PanelTab(on, world, tab, active, openTab, openUrl)
-                else -> TerminalTab(model, connection, on, world, tab, active, sizing, openUrl)
-            }
+            if (named) SpacePanel(world, space, tabs, current, turn, { renaming = space }) { named = false }
         }
     }
 }
