@@ -79,6 +79,8 @@ def walk(name, tab, new):
 print("    config", sh("am get-config | head -1").strip())
 tap("^denoise on my phone$"); time.sleep(4)
 walk("sh", 2, False)
+step("the Space's menu, and a real keyboard"); tap("^Tab 1, "); time.sleep(2); tap("^Interact$"); time.sleep(3); tap("^Keyboard$"); time.sleep(3); tap("^Keyboard$"); time.sleep(3)
+l = Log("agent"); tap("^Menu$"); time.sleep(2); sh("input keyevent KEYCODE_BACK"); time.sleep(3); print("    keyboard", ime()); sh("input keyevent KEYCODE_E KEYCODE_C KEYCODE_H KEYCODE_O"); time.sleep(2); judge("the menu", l, same); shot("menu"); tap("^Interact$"); time.sleep(2)
 walk("agent", 1, True)
 step("fonts"); tap("^Interact$"); time.sleep(2); tap("^Back$"); time.sleep(1); tap("^Menu$"); tap("Settings"); tap("^Font$"); time.sleep(3); tap("^Inconsolata$"); time.sleep(3); tap("^Done$"); time.sleep(3); shot("symbols-inconsolata")
 check(); print("BAD:", bad); print("ALL STEPS DONE")
