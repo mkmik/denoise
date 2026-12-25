@@ -13,14 +13,28 @@ import java.io.File
 import java.io.IOException
 
 /** A font for terminals. When it has no [bold], its letters are thickened. The [id] is what gets saved. */
-class Face(val id: String, val label: String, val regular: Typeface, val bold: Typeface? = null)
+class Face(val id: String, val label: String, val regular: Typeface, val bold: Typeface? = null, private val symbols: Typeface? = null) {
+    /** What to draw [char] with instead, if anything. */
+    fun symbol(char: Int): Typeface? = if (char in 0x2300..0x2bff && SYMBOLS.indexOf(char.toChar()) >= 0) symbols else null
+
+    private companion object {
+        /**
+         * Android draws these as colorful pictures that are too wide for a terminal, or not at
+         * all. The font `symbols` has just these: they come from Noto Sans Symbols 2, made
+         * smaller to fit one cell.
+         */
+        const val SYMBOLS = "⌨⏏⏭⏮⏯⏱⏲⏴⏵⏶⏷⏸⏹⏺⏻⏼⏽⏾▪▫▶◀◻◼☀☁☂☃☄☎☑☘☝☠☢☣♟♠♣♥♦♨⚠⛈⛏⛑⛓✂✈✉✌✍✏✒✔✖✳✴❄❇❣❤➡⬅⬆⬇"
+    }
+}
 
 /**
  * The fonts to choose from. Android has no fonts that a user installs for all apps, so denoise
  * brings one, and can keep a copy of one from a file.
  */
 class Faces(private val context: Context) {
-    val default = Face("", "Default", Typeface.MONOSPACE)
+    private val symbols by lazy { runCatching { context.resources.getFont(R.font.symbols) }.onFailure { Log.e(TAG, "font", it) }.getOrNull() }
+
+    val default = Face("", "Default", Typeface.MONOSPACE, symbols = symbols)
 
     /** One file with all weights. Null if this Android can't read it. */
     val inconsolata by lazy { runCatching(::bundled).onFailure { Log.e(TAG, "font", it) }.getOrNull() }
@@ -28,7 +42,7 @@ class Faces(private val context: Context) {
     private fun bundled(): Face {
         fun weight(w: Int) = Font.Builder(context.resources, R.font.inconsolata).setFontVariationSettings("'wght' $w").setWeight(w).build()
         val all = typeface(weight(400), weight(700))
-        return Face("inconsolata", "Inconsolata", all, Typeface.create(all, Typeface.BOLD))
+        return Face("inconsolata", "Inconsolata", all, Typeface.create(all, Typeface.BOLD), symbols)
     }
 
     private val file = File(context.filesDir, "font")
@@ -53,7 +67,7 @@ class Faces(private val context: Context) {
         }
     }
 
-    private fun read(file: File, name: String) = Face("file", name, typeface(Font.Builder(file).build()))
+    private fun read(file: File, name: String) = Face("file", name, typeface(Font.Builder(file).build()), symbols = symbols)
 
     /** What the [fonts] lack comes from Android's own. */
     private fun typeface(vararg fonts: Font): Typeface {
