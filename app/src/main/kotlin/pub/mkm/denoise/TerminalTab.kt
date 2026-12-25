@@ -3,7 +3,6 @@ package pub.mkm.denoise
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
-import android.content.res.Configuration
 import android.text.InputType
 import android.view.KeyEvent
 import android.view.View
@@ -177,14 +176,24 @@ fun TerminalTab(model: Model, connection: Connection, on: Link.On?, world: World
     val keyboardOpen by remember(ime, density) { derivedStateOf { ime.getBottom(density) > 0 } }
     val focus = LocalFocusManager.current
     // Android opens the keyboard again when the user comes back, also when they had closed it, as
-    // long as something has the focus that it types into. With a real keyboard, that has to stay.
+    // long as something has the focus that it types into. So that has it only while they are here.
     var typing by remember { mutableStateOf(false) }
+    var focused by remember { mutableStateOf(false) }
     LaunchedEffect(here) {
-        if (here) snapshotFlow { keyboardOpen }.collectLatest {
-            // It also closes while the user leaves.
-            delay(500)
-            typing = it
-        } else if (active && !typing && window.resources.configuration.hardKeyboardHidden != Configuration.HARDKEYBOARDHIDDEN_NO) {
+        if (here) {
+            if (focused) {
+                delay(300)
+                // For a real keyboard.
+                keys.view?.requestFocus()
+                focused = false
+            }
+            snapshotFlow { keyboardOpen }.collectLatest {
+                // It also closes while the user leaves.
+                delay(500)
+                typing = it
+            }
+        } else if (active && !typing) {
+            focused = keys.view?.isFocused == true
             keys.view?.clearFocus()
             focus.clearFocus()
         }
