@@ -287,7 +287,7 @@ class Screen(private val colors: TerminalColors?, private val face: () -> Face, 
     }
 
     /** Asks for the size of a terminal whose den doesn't tell it: all the time while the user looks at it, and otherwise once. */
-    private suspend fun ask(w: Wish) = looking.collectLatest { front ->
+    private suspend fun ask(w: Wish): Nothing = looking.collectLatest { front ->
         do {
             try {
                 val sizes = w.mac.sizes(w.pid, w.via)
@@ -301,7 +301,7 @@ class Screen(private val colors: TerminalColors?, private val face: () -> Face, 
     }
 
     /** Notices when someone else sets the size. */
-    private suspend fun mind() = size.collectLatest { now ->
+    private suspend fun mind(): Nothing = size.collectLatest { now ->
         if (now == null) return@collectLatest
         if (fit == null) {
             // What came since is drawn for the new size. den has a good picture of it.
