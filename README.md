@@ -10,7 +10,8 @@ on your machine.
 - The first screen has your Spaces, with what needs you at the top.
 - Terminals open for reading and keep their size on the Mac. "Type here" makes
   them fit the phone. Hold a finger on one to select and copy its text.
-- It also shows web tabs and Extension panels, and makes new tabs and Spaces.
+- It also shows web tabs and Extension panels, and makes and
+  renames tabs and Spaces.
 - It connects to several machines at the same time, each with its own part of
   the list. It also reaches the Hosts that their dennets know.
 - It has a dark theme, and an Acme one for paper lovers. Choose in Settings.

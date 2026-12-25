@@ -361,6 +361,14 @@ class Dennet(sockets: SocketFactory) : AutoCloseable {
         return Space(ns, name, parent?.name.orEmpty(), order = order, title = title)
     }
 
+    /** Gives [obj] another title. An empty one takes the title away, and then clients choose what to show. */
+    suspend fun rename(obj: Obj, title: String) {
+        val resource = if (obj is Space) "spaces" else "surfaces"
+        val body = JSONObject().put("spec", JSONObject().put("title", title.ifEmpty { JSONObject.NULL }))
+        call(Request.Builder().url("$API/namespaces/${obj.ns}/$resource/${obj.name}")
+            .patch(body.toString().toRequestBody("application/merge-patch+json".toMediaType())).build()) { }
+    }
+
     private fun tab(world: World, space: Space, kind: String) = JSONObject().put("space", space.name).put("kind", kind)
         .put("order", (world.tabs(space).filter { it.box.isEmpty() }.maxOfOrNull { it.order } ?: 0) + 10)
 

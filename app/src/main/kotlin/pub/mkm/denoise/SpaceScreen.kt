@@ -38,12 +38,14 @@ private enum class New(val title: String, val label: String) {
 /** One Space: its tabs, side by side. [wanted] is the id of the tab to show, until it is shown. */
 @Composable
 fun SpaceScreen(
-    model: Model, connection: Connection, world: World, link: Link, space: Space, wanted: String?, shown: () -> Unit, visible: Boolean,
+    model: Model, connection: Connection, world: World, link: Link, space: Space, wanted: String?, shown: () -> Unit, visible: Boolean, sizing: Boolean,
     unlock: () -> Unit, details: () -> Unit, back: () -> Unit, open: (Space, Tab?) -> Unit, openTab: (String) -> Unit, openUrl: (String) -> Unit,
 ) {
     val tabs = world.tabs(space)
     val on = link as? Link.On
     var asking by remember { mutableStateOf<New?>(null) }
+    var renaming by remember { mutableStateOf<Obj?>(null) }
+    val pager = rememberPagerState { tabs.size }
     BackHandler(onBack = back)
     asking?.let { kind ->
         Ask(kind.title, kind.label, optional = kind == New.TERMINAL, onClose = { asking = null }) { text ->
@@ -57,12 +59,23 @@ fun SpaceScreen(
             }
         }
     }
+    renaming?.let { obj ->
+        val close = { renaming = null }
+        val rename: (String) -> Unit = { title -> connection.act { it.dennet.rename(obj, title) } }
+        if (obj is Tab) Ask("Rename Tab", "Title, or empty for the program's own", true, obj.title, "Rename", close, rename)
+        else Ask("Rename Space", "Title", false, (obj as Space).title, "Rename", close, rename)
+    }
     Column(Modifier.fillMaxSize()) {
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
             TextButton(back, Modifier.semantics { contentDescription = "Back" }) { Text("‹", style = MaterialTheme.typography.titleLarge) }
             Text(space.label, Modifier.weight(1f), style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
             Dot(world.dot(space))
-            Menu(*New.entries.map { kind -> "${kind.title}…" to { asking = kind } }.toTypedArray())
+            val tab = tabs.getOrNull(pager.currentPage)
+            Menu(*buildList {
+                for (kind in New.entries) add("${kind.title}…" to { asking = kind })
+                add("Rename Space…" to { renaming = space })
+                if (tab != null) add("Rename Tab…" to { renaming = tab })
+            }.toTypedArray())
         }
         Banner(connection, link, unlock, details)
         if (tabs.isEmpty()) {
@@ -72,7 +85,6 @@ fun SpaceScreen(
             }
             return
         }
-        val pager = rememberPagerState { tabs.size }
         val scope = rememberCoroutineScope()
         // Again when the tabs change: a new tab arrives a moment after it is made.
         LaunchedEffect(wanted, tabs.map { it.id }) {
@@ -99,7 +111,7 @@ fun SpaceScreen(
             when {
                 tab.web != null -> WebTab(on, world, tab)
                 tab.extension.isNotEmpty() -> PanelTab(on, world, tab, active, openTab, openUrl)
-                else -> TerminalTab(model, connection, on, world, tab, active, openUrl)
+                else -> TerminalTab(model, connection, on, world, tab, active, sizing, openUrl)
             }
         }
     }

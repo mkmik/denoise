@@ -64,8 +64,8 @@ class Model(private val context: Context) {
     var font by mutableFloatStateOf(prefs.getFloat(FONT, 12f))
         private set
 
-    fun zoomFont(by: Float) {
-        font = (font * by).coerceIn(6f, 30f)
+    fun chooseFont(size: Float) {
+        font = size.coerceIn(TEXT_SIZES)
         prefs.edit { putFloat(FONT, font) }
     }
 
