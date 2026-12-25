@@ -4,13 +4,14 @@ on:
     branches: [ui-lab]
 permissions:
   contents: read
+  actions: read
 concurrency:
   group: lab
   cancel-in-progress: true
 jobs:
   lab:
     runs-on: ubuntu-latest
-    timeout-minutes: 35
+    timeout-minutes: 45
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -67,9 +68,13 @@ jobs:
       - name: Get the APK
         env:
           GH_TOKEN: ${{ github.token }}
-        run: gh release download v0.0.30 --repo mkmik/denoise -p '*.apk' -O app.apk
+          GH_REPO: ${{ github.repository }}
+        run: |
+          id=$(gh api "repos/$GH_REPO/actions/workflows/ci.yml/runs?head_sha=$(cat ui/sha)" --jq '.workflow_runs[0].id')
+          gh run download "$id" --name denoise-apk && mv app-release.apk app.apk
+          sudo cp ui/mousetest /usr/local/bin/
       - name: Use the app
-        timeout-minutes: 12
+        timeout-minutes: 20
         run: |
           sleep 10; timeout 200 adb install app.apk
           OUT=shots python3 -u ui/lab.py

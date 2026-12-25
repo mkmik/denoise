@@ -1,0 +1,4 @@
+#!/bin/sh
+# Shows what the mouse sends.
+printf '\033[2J\033[H\033[?1002h\033[?1006hmouse test\r\n'
+exec cat -v
