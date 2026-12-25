@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- dense's icon, in the layers that Android wants. It cuts them into its own shape, at least a circle of 66 dp. -->
+<adaptive-icon xmlns:android="http://schemas.android.com/apk/res/android">
+    <background android:drawable="@drawable/icon_background" />
+    <foreground android:drawable="@drawable/icon_mosaic" />
+    <monochrome android:drawable="@drawable/icon_monochrome" />
+</adaptive-icon>
