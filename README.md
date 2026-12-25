@@ -92,4 +92,5 @@ gradle testDebugUnitTest assembleRelease
 
 ## License
 
-MIT. See [LICENSE](LICENSE).
+MIT. See [LICENSE](LICENSE). Inconsolata, in `app/src/main/res/font`, has the
+[SIL Open Font License](app/src/main/assets/inconsolata-license.txt).

@@ -6,6 +6,7 @@ import android.graphics.fonts.Font
 import android.graphics.fonts.FontFamily
 import android.net.Uri
 import android.provider.OpenableColumns
+import android.util.Log
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import java.io.File
@@ -21,11 +22,13 @@ class Face(val id: String, val label: String, val regular: Typeface, val bold: T
 class Faces(private val context: Context) {
     val default = Face("", "Default", Typeface.MONOSPACE)
 
-    /** One file with all weights. */
-    val inconsolata by lazy {
+    /** One file with all weights. Null if this Android can't read it. */
+    val inconsolata by lazy { runCatching(::bundled).onFailure { Log.e(TAG, "font", it) }.getOrNull() }
+
+    private fun bundled(): Face {
         fun weight(w: Int) = Font.Builder(context.resources, R.font.inconsolata).setFontVariationSettings("'wght' $w").setWeight(w).build()
         val all = typeface(weight(400), weight(700))
-        Face("inconsolata", "Inconsolata", all, Typeface.create(all, Typeface.BOLD))
+        return Face("inconsolata", "Inconsolata", all, Typeface.create(all, Typeface.BOLD))
     }
 
     private val file = File(context.filesDir, "font")

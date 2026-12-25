@@ -155,7 +155,7 @@ fun TerminalTab(model: Model, connection: Connection, on: Link.On?, world: World
     val keyboard = LocalSoftwareKeyboardController.current
     // Compose's own way only closes the keyboard of its own text fields.
     val window = LocalView.current
-    val closeKeyboard = { window.windowInsetsController?.hide(android.view.WindowInsets.Type.ime()) }
+    val closeKeyboard: () -> Unit = { window.windowInsetsController?.hide(android.view.WindowInsets.Type.ime()) }
     val ime = WindowInsets.ime
     val keyboardOpen by remember(ime, density) { derivedStateOf { ime.getBottom(density) > 0 } }
     /** What to open the keyboard for, as soon as that is on screen. */
