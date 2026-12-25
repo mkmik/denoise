@@ -23,17 +23,30 @@ def start(): sh("am start -n pub.mkm.denoise/.MainActivity"); time.sleep(5); che
 def pin():
     if find("Unlock the SSH key"): sh(f"input text {PIN}"); sh("input keyevent KEYCODE_ENTER"); time.sleep(3); return True
 
-step("a new installation"); print(adb("uninstall", "pub.mkm.denoise")); print(adb("install", "app.apk", timeout=200))
-connect("runner@10.0.2.2:2222", authorize); there("Unlock the SSH key", False); see("connected"); print("    pictures so far:", os.listdir("shots"))
-step("start again, long after the unlock"); sh("am force-stop pub.mkm.denoise"); time.sleep(70); start(); time.sleep(5); there("Unlock the SSH key", False); there("^Home$"); shot("again")
-step("reconnect while the phone is locked"); sh("input keyevent KEYCODE_SLEEP"); time.sleep(70)
-pids = lambda: sorted(int(l.split()[0]) for l in logins())
-print("    showing:", sh("dumpsys window policy | grep -m1 -iE 'showing='").strip()); before = pids(); print("    before", before)
-for p in before: subprocess.run(["sudo", "kill", "-9", str(p)])
-time.sleep(1); print("    cut", pids())
-for i in range(40):
-    time.sleep(3); now = pids()
-    if now and not set(now) & set(before): break
-print("    new", now, "after", (i + 1) * 3, "s; showing:", sh("dumpsys window policy | grep -m1 -iE 'showing='").strip()); check()
-if not now or set(now) & set(before): raise SystemExit("did not connect again")
+step("install"); print(adb("uninstall", "pub.mkm.denoise")); print(adb("install", "app.apk", timeout=200)); connect("runner@10.0.2.2:2222", authorize)
+sh("input keyevent KEYCODE_SLEEP"); unlock(); start()
+def state(): 
+    all_ = [t for t in texts()]; r = {k: k in all_ for k in ("Parent", "Child", "Closed on the Mac", "Inside")}; print("   ", r, [t for t in all_ if t.startswith(("▾", "▸"))]); return r
+def expect(child, inside):
+    r = state()
+    if (r["Child"], r["Inside"]) != (child, inside): shot("wrong"); raise SystemExit("folds are wrong")
+def again(): sh("am force-stop pub.mkm.denoise"); time.sleep(1); start(); wait("^Home$"); time.sleep(3)
+def scroll(): sh(f"input swipe {W//2} {int(H*.8)} {W//2} {int(H*.3)} 300"); time.sleep(1.5)
+W, H = map(int, re.findall(r"(\d+)x(\d+)", sh("wm size"))[-1])
+step("as on the Mac"); scroll(); expect(True, False); shot("before")
+step("folded"); tap("^Fold Parent$"); tap("^Unfold Closed on the Mac$"); expect(False, True); shot("folded")
+step("sideways and back"); sh("settings put system accelerometer_rotation 0; settings put system user_rotation 1"); time.sleep(4); sh("settings put system user_rotation 0"); time.sleep(4); check(); scroll(); expect(False, True)
+step("in a Space and back"); tap("^Parent$"); time.sleep(2); sh("input keyevent KEYCODE_BACK"); time.sleep(2); scroll(); expect(False, True)
+step("restart"); again(); scroll(); expect(False, True); shot("restarted")
+step("a second connection"); tap("^Menu$"); tap("Settings"); tap("^Add a connection"); x, y = middle(wait("user@host, or")); sh(f"input tap {x} {y}"); time.sleep(1); sh("input text 'runner@10.0.2.2:2223'"); time.sleep(1)
+x, y = middle(wait("^Name, if")); sh(f"input tap {x} {y}"); time.sleep(1); sh("input text 'box'"); time.sleep(1); sh("input keyevent KEYCODE_BACK"); time.sleep(1); tap("^Connect$"); time.sleep(3)
+if find("Yes, trust this key"): tap("Yes, trust this key")
+time.sleep(8); wait("Home"); shot("two")
+def heads(): r = [t for t in texts() if t.startswith(("▾", "▸")) and len(t) > 1]; print("   ", r); return r
+tap("^▾ 10"); time.sleep(1); shot("machine-folded")
+if not any(t.startswith("▸ 10") for t in heads()): raise SystemExit("not folded")
+again(); time.sleep(4); shot("machine-restarted")
+if not any(t.startswith("▸ 10") for t in heads()) or not any(t.startswith("▾ box") for t in heads()): raise SystemExit("connection's fold is wrong")
+tap("^▸ 10"); time.sleep(1); shot("unfolded"); again(); time.sleep(4)
+if not any(t.startswith("▾ 10") for t in heads()): raise SystemExit("still folded")
 print("ALL STEPS DONE")

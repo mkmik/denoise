@@ -162,3 +162,23 @@ apiVersion: den.mkm.pub/v1alpha1
 kind: Surface
 metadata: {name: m9}
 spec: {"space": "many", "order": 9, "kind": "terminal", "terminal": {"den": "m9"}}
+---
+apiVersion: den.mkm.pub/v1alpha1
+kind: Space
+metadata: {name: parent}
+spec: {title: Parent, order: 4}
+---
+apiVersion: den.mkm.pub/v1alpha1
+kind: Space
+metadata: {name: child}
+spec: {title: Child, parent: parent}
+---
+apiVersion: den.mkm.pub/v1alpha1
+kind: Space
+metadata: {name: closed}
+spec: {title: Closed on the Mac, order: 5, collapsed: true}
+---
+apiVersion: den.mkm.pub/v1alpha1
+kind: Space
+metadata: {name: inside}
+spec: {title: Inside, parent: closed}
