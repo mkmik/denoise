@@ -23,13 +23,13 @@ jobs:
         id: bins
         with:
           path: ~/bins
-          key: bins-1
+          key: bins-2
       - name: Build den and dennet
         if: steps.bins.outputs.cache-hit != 'true'
         run: |
           mkdir -p ~/bins && cd "$RUNNER_TEMP"
           git clone -q https://github.com/mkmik/den && git clone -q https://github.com/mkmik/dennet
-          (cd den && zig build -Doptimize=ReleaseSafe && cp zig-out/bin/den ~/bins/)
+          (cd den && zig build -Doptimize=ReleaseSafe -Dtarget=x86_64-linux-musl && cp zig-out/bin/den ~/bins/)
           (cd dennet && go build -o ~/bins/dennet .)
       - name: Start sshd and dennet
         run: |
