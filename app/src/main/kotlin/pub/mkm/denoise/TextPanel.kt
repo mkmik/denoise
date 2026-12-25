@@ -3,6 +3,7 @@ package pub.mkm.denoise
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.border
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -10,10 +11,13 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.material3.AssistChip
+import androidx.compose.material3.FilterChip
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Slider
 import androidx.compose.material3.Surface
@@ -51,23 +55,25 @@ internal fun parseSize(text: String): Float? = text.trim().replace(',', '.').toF
 internal fun sizeText(size: Float): String = "%.2f".format(Locale.ROOT, size).trimEnd('0').trimEnd('.')
 
 /**
- * Chooses the [size] of the letters in terminals. It floats over the top of the screen, so that
+ * Chooses the size of the letters in terminals, and their font. It floats over the top of the screen, so that
  * the terminal under it shows each change. With [sample] it brings its own text, for when no
- * terminal is on screen.
+ * terminal is on screen. [pick] lets the user pick a font file.
  */
 @Composable
-fun TextSizePanel(size: Float, sample: Boolean, modifier: Modifier, choose: (Float) -> Unit, done: () -> Unit) {
+fun TextPanel(model: Model, sample: Boolean, modifier: Modifier, pick: () -> Unit, done: () -> Unit) {
     BackHandler(onBack = done)
+    val size = model.font
+    val choose = model::chooseFont
     // What is in the box while it is being typed. It may not be a size yet.
     var typed by remember { mutableStateOf<String?>(null) }
     val focus = LocalFocusManager.current
     val colors = MaterialTheme.colorScheme
     Surface(
-        modifier.fillMaxWidth().padding(8.dp), RoundedCornerShape(16.dp), colors.surfaceContainerHigh,
+        modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 4.dp), RoundedCornerShape(16.dp), colors.surfaceContainerHigh,
         shadowElevation = 6.dp, border = BorderStroke(1.dp, colors.outlineVariant),
     ) {
         Column(Modifier.padding(start = 16.dp, end = 4.dp)) {
-            Row(Modifier.heightIn(min = 64.dp), Arrangement.spacedBy(8.dp), Alignment.CenterVertically) {
+            Row(Modifier.heightIn(min = 48.dp), Arrangement.spacedBy(8.dp), Alignment.CenterVertically) {
                 Text("A", Modifier.clearAndSetSemantics { }, fontSize = 13.sp)
                 // Half a size at a time. The box takes anything between.
                 Slider(
@@ -103,7 +109,16 @@ fun TextSizePanel(size: Float, sample: Boolean, modifier: Modifier, choose: (Flo
                     done()
                 }) { Text("Done") }
             }
-            if (sample) Text(SAMPLE, Modifier.padding(end = 12.dp, bottom = 12.dp), fontFamily = FontFamily.Monospace, fontSize = size.sp, lineHeight = (size * 1.2f).sp)
+            Row(Modifier.horizontalScroll(rememberScrollState()).padding(end = 12.dp), Arrangement.spacedBy(8.dp), Alignment.CenterVertically) {
+                for (face in listOfNotNull(model.faces.default, model.faces.inconsolata, model.ownFace)) FilterChip(
+                    face.id == model.face.id, { model.chooseFace(face) }, { Text(face.label, fontFamily = remember(face) { FontFamily(face.regular) }, maxLines = 1) },
+                )
+                AssistChip(pick, { Text(if (model.ownFace == null) "Font file…" else "Another file…") })
+            }
+            if (model.faceProblem.isNotEmpty()) Text(
+                model.faceProblem, Modifier.padding(end = 12.dp, bottom = 12.dp), color = colors.error, style = MaterialTheme.typography.bodySmall,
+            )
+            if (sample) Text(SAMPLE, Modifier.padding(end = 12.dp, bottom = 12.dp), fontFamily = remember(model.face) { FontFamily(model.face.regular) }, fontSize = size.sp, lineHeight = (size * 1.2f).sp)
         }
     }
 }

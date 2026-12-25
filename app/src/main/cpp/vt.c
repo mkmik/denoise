@@ -251,6 +251,53 @@ JNIEXPORT jbyteArray JNICALL FN(key)(JNIEnv *env, jclass cls, jlong h, jint key,
     return bytes(env, buf, n);
 }
 
+static bool tracks_mouse(Vt *vt) {
+    bool tracking = false;
+    ghostty_terminal_get(vt->term, GHOSTTY_TERMINAL_DATA_MOUSE_TRACKING, &tracking);
+    return tracking;
+}
+
+// What the program wants to know of the mouse: 0 for nothing, 1 for clicks,
+// 2 for clicks and how it moves with a button down.
+JNIEXPORT jint JNICALL FN(wantsMouse)(JNIEnv *env, jclass cls, jlong h) {
+    (void)env, (void)cls;
+    Vt *vt = (Vt *)h;
+    if (!tracks_mouse(vt)) return 0;
+    return mode(vt, GHOSTTY_MODE_MOUSE_EVENT_BUTTON) || mode(vt, GHOSTTY_MODE_MOUSE_EVENT_ANY) ? 2 : 1;
+}
+
+// Encodes the event `times` times. Nothing comes out when the program didn't ask for it.
+static size_t encode_mouse(Vt *vt, GhosttyMouseAction action, GhosttyMouseButton button, jint x, jint y, int times, uint8_t *buf, size_t cap) {
+    GhosttyMouseEvent e;
+    if (ghostty_mouse_event_new(NULL, &e) != GHOSTTY_SUCCESS) return 0;
+    GhosttyMouseEncoderSize size = GHOSTTY_INIT_SIZED(GhosttyMouseEncoderSize);
+    size.screen_width = vt->cols;
+    size.screen_height = vt->lines;
+    size.cell_width = size.cell_height = 1;
+    bool pressed = action == GHOSTTY_MOUSE_ACTION_MOTION;
+    ghostty_mouse_encoder_set_from_terminal(vt->mouse, vt->term);
+    ghostty_mouse_encoder_set(vt->mouse, GHOSTTY_MOUSE_ENCODER_OPT_SIZE, &size);
+    ghostty_mouse_encoder_set(vt->mouse, GHOSTTY_MOUSE_ENCODER_OPT_ANY_BUTTON_PRESSED, &pressed);
+    ghostty_mouse_event_set_action(e, action);
+    ghostty_mouse_event_set_button(e, button);
+    ghostty_mouse_event_set_position(e, (GhosttyMousePosition){(float)x + 0.5f, (float)y + 0.5f});
+    size_t n = 0;
+    for (int i = 0; i < times; i++) {
+        size_t m = 0;
+        if (ghostty_mouse_encoder_encode(vt->mouse, e, buf + n, cap - n, &m) != GHOSTTY_SUCCESS) break;
+        n += m;
+    }
+    ghostty_mouse_event_free(e);
+    return n;
+}
+
+// The bytes that tell the program what a mouse button does on cell x, y.
+JNIEXPORT jbyteArray JNICALL FN(mouse)(JNIEnv *env, jclass cls, jlong h, jint action, jint button, jint x, jint y) {
+    (void)cls;
+    uint8_t buf[128];
+    return bytes(env, buf, encode_mouse((Vt *)h, (GhosttyMouseAction)action, (GhosttyMouseButton)button, x, y, 1, buf, sizeof buf));
+}
+
 // Scrolls by `lines` (up is negative) with the finger on cell x, y. When
 // `typing` into a program that scrolls by itself, returns the bytes that ask
 // it to. Otherwise moves the viewport and returns nothing.
@@ -260,28 +307,10 @@ JNIEXPORT jbyteArray JNICALL FN(scroll)(JNIEnv *env, jclass cls, jlong h, jint l
     uint8_t buf[1024];
     size_t n = 0;
     int count = abs(lines) < 20 ? abs(lines) : 20;
-    bool tracking = false;
     GhosttyTerminalScreen screen = GHOSTTY_TERMINAL_SCREEN_PRIMARY;
-    ghostty_terminal_get(vt->term, GHOSTTY_TERMINAL_DATA_MOUSE_TRACKING, &tracking);
     ghostty_terminal_get(vt->term, GHOSTTY_TERMINAL_DATA_ACTIVE_SCREEN, &screen);
-    if (typing && tracking) {
-        GhosttyMouseEvent e;
-        if (ghostty_mouse_event_new(NULL, &e) != GHOSTTY_SUCCESS) return NULL;
-        GhosttyMouseEncoderSize size = GHOSTTY_INIT_SIZED(GhosttyMouseEncoderSize);
-        size.screen_width = vt->cols;
-        size.screen_height = vt->lines;
-        size.cell_width = size.cell_height = 1;
-        ghostty_mouse_encoder_set_from_terminal(vt->mouse, vt->term);
-        ghostty_mouse_encoder_set(vt->mouse, GHOSTTY_MOUSE_ENCODER_OPT_SIZE, &size);
-        ghostty_mouse_event_set_action(e, GHOSTTY_MOUSE_ACTION_PRESS);
-        ghostty_mouse_event_set_button(e, lines < 0 ? GHOSTTY_MOUSE_BUTTON_FOUR : GHOSTTY_MOUSE_BUTTON_FIVE);
-        ghostty_mouse_event_set_position(e, (GhosttyMousePosition){(float)x + 0.5f, (float)y + 0.5f});
-        for (int i = 0; i < count; i++) {
-            size_t m = 0;
-            if (ghostty_mouse_encoder_encode(vt->mouse, e, buf + n, sizeof buf - n, &m) != GHOSTTY_SUCCESS) break;
-            n += m;
-        }
-        ghostty_mouse_event_free(e);
+    if (typing && tracks_mouse(vt)) {
+        n = encode_mouse(vt, GHOSTTY_MOUSE_ACTION_PRESS, lines < 0 ? GHOSTTY_MOUSE_BUTTON_FOUR : GHOSTTY_MOUSE_BUTTON_FIVE, x, y, count, buf, sizeof buf);
         return bytes(env, buf, n);
     }
     if (typing && screen == GHOSTTY_TERMINAL_SCREEN_ALTERNATE && mode(vt, GHOSTTY_MODE_MOUSE_ALTERNATE_SCROLL)) {

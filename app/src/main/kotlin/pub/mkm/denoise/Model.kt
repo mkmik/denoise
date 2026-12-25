@@ -7,12 +7,15 @@ import android.content.Intent
 import android.content.IntentFilter
 import android.net.ConnectivityManager
 import android.net.Network
+import android.net.Uri
 import android.util.Log
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.core.content.edit
+import java.util.Base64
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -27,7 +30,6 @@ import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.launch
 import org.connectbot.sshlib.PublicKey
-import java.util.Base64
 
 const val TAG = "denoise"
 
@@ -69,11 +71,48 @@ class Model(private val context: Context) {
         prefs.edit { putFloat(FONT, font) }
     }
 
+    val faces = Faces(context)
+
+    /** The font that the user took from a file, or null. */
+    var ownFace by mutableStateOf(faces.own(prefs.getString(OWN_FACE, null)))
+        private set
+
+    /** The font of the terminals. */
+    var face by mutableStateOf(listOfNotNull(faces.inconsolata, ownFace).find { it.id == prefs.getString(FACE, null) } ?: faces.default)
+        private set
+
+    fun chooseFace(face: Face) {
+        this.face = face
+        terminals.refont()
+        prefs.edit { putString(FACE, face.id) }
+    }
+
+    /** Takes the font in a file, and uses it. */
+    fun takeFace(uri: Uri) {
+        scope.launch {
+            try {
+                val new = faces.copy(uri)
+                ownFace = new
+                prefs.edit { putString(OWN_FACE, new.label) }
+                faceProblem = ""
+                chooseFace(new)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                Log.w(TAG, "font", e)
+                faceProblem = "denoise can't use that file. It takes fonts that end in .ttf or .otf."
+            }
+        }
+    }
+
+    /** Why the last file didn't work, or empty. */
+    var faceProblem by mutableStateOf("")
+
     /** Whether the app is on screen. */
     val visible = MutableStateFlow(false)
 
     val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
-    val terminals = Terminals(scope, { theme.terminal })
+    val terminals = Terminals(scope, { theme.terminal }, { face })
     private var unlockedOnce = false
 
     /** In the order in which the user added them. */
@@ -188,6 +227,10 @@ class Model(private val context: Context) {
         const val HOST_KEY = "hostkey "
         const val ALERTS = "alerts"
         const val FONT = "font"
+        const val FACE = "face"
+
+        /** What the font from a file is called. */
+        const val OWN_FACE = "own face"
         const val THEME = "theme"
         const val ASKED = "asked"
     }
