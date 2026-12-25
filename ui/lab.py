@@ -23,49 +23,17 @@ def start(): sh("am start -n pub.mkm.denoise/.MainActivity"); time.sleep(5); che
 def pin():
     if find("Unlock the SSH key"): sh(f"input text {PIN}"); sh("input keyevent KEYCODE_ENTER"); time.sleep(3); return True
 
-step("the old version"); connect("runner@10.0.2.2:2222", authorize); shot("old")
-tap("^Menu$"); tap("Settings"); tap("^Add a connection"); x, y = middle(wait("user@host, or")); sh(f"input tap {x} {y}"); time.sleep(1); sh("input text 'runner@10.0.2.2:2223'"); time.sleep(1)
-x, y = middle(wait("^Name, if")); sh(f"input tap {x} {y}"); time.sleep(1); sh("input text 'box'"); time.sleep(1); sh("input keyevent KEYCODE_BACK"); time.sleep(1); tap("^Connect$"); time.sleep(2)
-if find("Yes, trust this key"): tap("Yes, trust this key")
-time.sleep(6); pin(); time.sleep(4); see("old-two")
-
-step("update"); print(adb("install", "-r", "app.apk", timeout=200)); unlock(); start(); time.sleep(8)
-asked = pin(); print("    asked for the PIN:", asked); time.sleep(6)
-if not find("^Menu$"): sh("input keyevent KEYCODE_BACK"); time.sleep(2)
-see("updated"); print("    logins:", len(logins()))
-step("settings")
-while not find("^Menu$"): sh("input keyevent KEYCODE_BACK"); time.sleep(1.5)
-tap("^Menu$"); tap("Settings"); see("settings")
-tap("^denoise$"); time.sleep(3); see("old-key"); tap("^Delete this key"); see("cannot-delete"); tap("^OK$"); tap("^Back$")
-step("make a key"); tap("^Make a key"); see("make"); tap("^Make the key$"); time.sleep(6); see("new-key"); files()
-name = sh("getprop ro.product.model").strip(); print("    model:", name)
-step("the first machine"); after(r"^10\.0\.2\.2:2222$", "^Add and use$"); time.sleep(8); see("taken"); files()
-step("the other machine"); after("^box$", "^Add and use$"); time.sleep(8); see("elsewhere"); files()
-tap("^Copy$"); time.sleep(1); there("^Copied$")
-line = [l for l in open(KNOWN).read().splitlines() if name in l][-1].replace("no-X11-forwarding ", "")
-with open(ELSE, "a") as f: f.write(line + "\n")
-after("^box$", "^Check again$"); time.sleep(4); see("known-there"); after("^box$", "^Use it$"); time.sleep(8); see("both"); files()
-step("the pages of the connection and the old key"); tap("^Back$"); time.sleep(1); see("settings-after"); tap(r"^box$"); time.sleep(4); see("connection"); tap("^Back$")
-tap("^denoise$"); time.sleep(5); see("old-key-after"); tap("^Delete this key"); time.sleep(3); see("delete"); tap("^Delete$"); time.sleep(5); see("deleted"); files()
-step("start with the new key"); sh("am force-stop pub.mkm.denoise"); time.sleep(65); start(); time.sleep(6); there("Unlock the SSH key", False); see("no-question"); print("    logins:", len(logins()))
-step("reconnect while the phone is locked"); sh("input keyevent KEYCODE_SLEEP"); time.sleep(65)
-print("    showing:", sh("dumpsys window policy | grep -m1 -iE 'showing='").strip()); before = logins(); subprocess.run("pkill -f 'sshd.*: runner'", shell=True); time.sleep(2); print("    before", len(before), "cut", len(logins()))
-for i in range(15):
-    time.sleep(10)
-    if len(logins()) >= 2: break
-print("    back after", (i + 1) * 10, "s:", len(logins())); check()
-step("a key that asks"); unlock(); start()
-while not find("^Menu$"): sh("input keyevent KEYCODE_BACK"); time.sleep(1.5)
-tap("^Menu$"); tap("Settings"); tap("^Make a key"); time.sleep(1); there("There is a key with this name"); x, y = middle(find("^" + re.escape(name) + "$")); sh(f"input tap {x} {y}"); sh("input keyevent KEYCODE_MOVE_END"); sh("input text ' asks'"); time.sleep(1); sh("input keyevent KEYCODE_BACK"); time.sleep(1)
-tap("^Ask for my fingerprint$"); see("asks"); tap("^Make the key$"); time.sleep(6); after(r"^10\.0\.2\.2:2222$", "^Add and use$"); time.sleep(8); print("    asked:", pin()); time.sleep(5); see("asks-taken"); files()
-sh("am force-stop pub.mkm.denoise"); time.sleep(70); start(); time.sleep(5); there("Unlock the SSH key"); shot("question"); pin(); time.sleep(6); see("answered")
-step("a new installation"); sh("pm clear pub.mkm.denoise"); start(); see("first"); key = wait("^ecdsa-sha2")["text"]
-with open(KNOWN, "a") as f: f.write(key + "\n")
-x, y = middle(wait("user@host, or")); sh(f"input tap {x} {y}"); time.sleep(1); sh("input text 'runner@10.0.2.2:2222'"); time.sleep(1); sh("input keyevent KEYCODE_BACK"); time.sleep(1); tap("^Connect$")
-for _ in range(20):
-    check(); there("Unlock the SSH key", False)
-    if find("Yes, trust this key"): tap("Yes, trust this key")
-    if find("^Home$"): break
-    time.sleep(1)
-see("first-connected"); there("^Home$")
+step("a new installation"); print(adb("uninstall", "pub.mkm.denoise")); print(adb("install", "app.apk", timeout=200))
+connect("runner@10.0.2.2:2222", authorize); there("Unlock the SSH key", False); see("connected"); print("    pictures so far:", os.listdir("shots"))
+step("start again, long after the unlock"); sh("am force-stop pub.mkm.denoise"); time.sleep(70); start(); time.sleep(5); there("Unlock the SSH key", False); there("^Home$"); shot("again")
+step("reconnect while the phone is locked"); sh("input keyevent KEYCODE_SLEEP"); time.sleep(70)
+pids = lambda: sorted(int(l.split()[0]) for l in logins())
+print("    showing:", sh("dumpsys window policy | grep -m1 -iE 'showing='").strip()); before = pids(); print("    before", before)
+for p in before: subprocess.run(["sudo", "kill", "-9", str(p)])
+time.sleep(1); print("    cut", pids())
+for i in range(40):
+    time.sleep(3); now = pids()
+    if now and not set(now) & set(before): break
+print("    new", now, "after", (i + 1) * 3, "s; showing:", sh("dumpsys window policy | grep -m1 -iE 'showing='").strip()); check()
+if not now or set(now) & set(before): raise SystemExit("did not connect again")
 print("ALL STEPS DONE")
