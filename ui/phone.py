@@ -85,10 +85,15 @@ def check():
 
 
 def unlock():
-    sh("input keyevent KEYCODE_SLEEP"); time.sleep(1)
-    sh("input keyevent KEYCODE_WAKEUP"); time.sleep(1)
-    sh("wm dismiss-keyguard"); time.sleep(1)
-    sh(f"input text {PIN}"); sh("input keyevent KEYCODE_ENTER"); time.sleep(2)
+    sh("input keyevent KEYCODE_SLEEP"); time.sleep(2)
+    for _ in range(8):
+        sh("input keyevent KEYCODE_WAKEUP"); time.sleep(2)
+        sh("wm dismiss-keyguard"); time.sleep(3)
+        if find("PIN area"):
+            sh(f"input text {PIN}"); time.sleep(1); sh("input keyevent KEYCODE_ENTER"); time.sleep(4)
+        if "showing=false" in sh("dumpsys window policy | grep -m1 -iE 'showing='").lower() and not find("PIN area"):
+            return
+    print(sh("dumpsys window policy | grep -i -A3 keyguard")[:600])
 
 
 def connect(address, authorize):
