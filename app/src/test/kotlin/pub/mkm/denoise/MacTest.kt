@@ -189,7 +189,7 @@ class MacTest {
         val mac = connect()
         val pid = File(dir.root, "program")
         // Gives a program a terminal, as den does.
-        val script = ProcessBuilder("script", "-qfc", "stty cols 160 rows 45; echo $$ > $pid; exec sleep 60", "/dev/null").redirectOutput(ProcessBuilder.Redirect.DISCARD).start()
+        val script = ProcessBuilder("script", "-qfc", "stty cols 160 rows 45; echo $$ > $pid; exec sleep 60", "/dev/null").redirectOutput(File("/dev/null")).start()
         try {
             while (!pid.exists() || pid.readText().isBlank()) delay(50)
             val program = pid.readText().trim()
