@@ -55,7 +55,7 @@ Coding agents run for a long time in dense. They stop when they need an answer, 
 **A terminal.** Under it is a bar. At its left end a button shows which of two modes the terminal is in, and changes it:
 
 - **Watch** (an eye). The terminal keeps the size it has on the Mac, because not every program can cope with another one. Pinch to zoom, drag to move and to scroll back. Nothing you do reaches the program. The bar says so, and so does a tap on the terminal.
-- **Interact** (a mouse's arrow, filled). The terminal fits the phone. What you type goes straight into it, and so do taps.
+- **Interact** (a mouse's arrow, filled). The terminal fits the phone. What you type goes straight into it, and so do taps. A terminal has only one size, and whoever used it last sets it. So when someone uses it on the Mac meanwhile, denoise shows it at the Mac's size and says so. A tap or a key gets it back, and so does coming back to the tab.
 
 Each terminal keeps its mode, also when denoise is closed. A terminal starts in Watch, except when you make it on the phone. Nothing else changes the mode: not the back gesture, not the keyboard.
 
@@ -138,7 +138,7 @@ denoise uses den's two attach modes:
 
 denoise attaches only while the tab is on screen, so a tab you leave gives its size back at once.
 
-**den tells its clients the size.** It sends `cols` and `rows` in its `event` frame, after the snapshot and on every change. A watch-only client can't know how wide to draw without it. A typing client needs it too, for when the Mac takes the size back. Dens that were started before den did this don't send it. For those, denoise asks the tty of den's program once, with `stty size`, and doesn't notice later changes.
+**den tells its clients the size.** It sends `cols` and `rows` in its `event` frame, after the snapshot and on every change. A watch-only client can't know how wide to draw without it. A typing client needs it too, for when the Mac takes the size back. Dens that were started before den did this don't send it. For those, denoise asks the tty of den's program every second, with `stty size`, while you look at the terminal. When it changed, what came in the meantime was drawn for another size, so denoise connects again to get a good picture.
 
 ### Themes
 

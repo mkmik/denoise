@@ -95,7 +95,8 @@ import kotlinx.coroutines.flow.collectLatest
 
 /**
  * A terminal tab, in one of two modes. The user watches: the terminal keeps the size it has on the
- * Mac, and gets nothing from the phone. Or the user interacts, and it fits the phone.
+ * Mac, and gets nothing from the phone. Or the user interacts, and it fits the phone, until someone
+ * uses it on the Mac again; see [Screen.taken].
  * [active] means that the user is looking at it; see [Terminals] for what happens to the others.
  * [sizing] means that the user is choosing the size of the letters, or their font.
  */
@@ -113,6 +114,7 @@ fun TerminalTab(model: Model, connection: Connection, on: Link.On?, world: World
     }
     LaunchedEffect(screen) { screen.paint() }
     val interactive = model.interacts(connection.id, tab.id)
+    val ours = interactive && !screen.taken
     var composing by rememberSaveable { mutableStateOf(false) }
     var message by rememberSaveable { mutableStateOf("") }
     var room by remember { mutableStateOf(IntSize.Zero) }
@@ -124,15 +126,15 @@ fun TerminalTab(model: Model, connection: Connection, on: Link.On?, world: World
     }
     val latestFit by rememberUpdatedState(fit)
 
-    LaunchedEffect(on, session?.socket, session?.running, interactive, active, room == IntSize.Zero) {
+    LaunchedEffect(on, session?.socket, session?.running, interactive, ours, active, room == IntSize.Zero) {
         if (!active) return@LaunchedEffect screen.leave()
         model.terminals.use(connection.id, tab.id, interactive)
         if (on != null && room != IntSize.Zero && session?.running == true) {
-            screen.open(Screen.Wish(on.mac, session.socket, session.pid, via, interactive)) { latestFit }
+            screen.open(Screen.Wish(on.mac, session.socket, session.pid, via, ours)) { latestFit }
         }
     }
-    LaunchedEffect(interactive, composing, sizing, screen.attached) {
-        if (!interactive) return@LaunchedEffect
+    LaunchedEffect(ours, composing, sizing, screen.attached) {
+        if (!ours) return@LaunchedEffect
         val fits = snapshotFlow { latestFit }
         // The lines wrap anew while the slider moves, but not for each step: the program has to keep up.
         if (sizing) fits.collect {
@@ -201,11 +203,12 @@ fun TerminalTab(model: Model, connection: Connection, on: Link.On?, world: World
         Box(Modifier.weight(1f).fillMaxWidth().padding(2.dp).onSizeChanged { room = it }) {
             // Always there: Compose crashes when it is taken away while it has the keyboard.
             AndroidView({ KeyView(it, keys).also { v -> keys.view = v } }, Modifier.size(1.dp))
-            Picture(model, screen, interactive, sizing, { if (interactive) overlayHeight else 0 }, textSize, openUrl) { tapped++ }
+            Picture(model, screen, ours, sizing, { if (interactive) overlayHeight else 0 }, textSize, openUrl) { if (interactive) screen.takeBack() else tapped++ }
             // Over an old picture, says only what is wrong: the new one is on its way.
             val note = when {
                 session == null -> "This terminal is gone"
                 !session.running -> "This terminal is not running (${session.phase})"
+                interactive && screen.taken -> "This terminal is in use on another screen. Tap it to get it back."
                 screen.attached -> if (tapped > 0 && !interactive) "You are only watching. Tap the eye below to interact." else ""
                 else -> screen.problem.ifEmpty { if (screen.vt == null) "Opening…" else "" }
             }
@@ -242,6 +245,7 @@ fun TerminalTab(model: Model, connection: Connection, on: Link.On?, world: World
                 if (!it) {
                     window.closeKeyboard()
                     keys.view?.clearFocus()
+                    screen.takeBack()
                     composing = false
                     closePanel()
                 }
