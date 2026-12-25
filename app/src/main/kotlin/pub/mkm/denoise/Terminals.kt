@@ -165,7 +165,7 @@ class Screen(private val colors: TerminalColors?, private val face: () -> Face, 
     private var tellsSize = true
 
     /** Connects, and stays connected. [fit] is asked for the size when [Wish.typing]. */
-    fun open(wish: Wish, fit: () -> Fit) {
+    fun open(wish: Wish, fit: suspend () -> Fit) {
         if (!front) back = attached && wish == this.wish && wish.typing
         // Coming back is using it, so it gets our size again if someone else set another one.
         val lost = !front && back && tellsSize && size.value != ours
@@ -189,7 +189,7 @@ class Screen(private val colors: TerminalColors?, private val face: () -> Face, 
         problem = ""
     }
 
-    private fun connect(new: Wish, fit: () -> Fit, anew: Boolean) {
+    private fun connect(new: Wish, fit: suspend () -> Fit, anew: Boolean) {
         if (connected && new == wish && !anew) return
         val old = job
         wish = new

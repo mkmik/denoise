@@ -3,6 +3,7 @@ package pub.mkm.denoise
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
+import android.content.res.Configuration
 import android.text.InputType
 import android.view.KeyEvent
 import android.view.View
@@ -78,6 +79,7 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.platform.LocalView
@@ -143,8 +145,10 @@ fun TerminalTab(model: Model, connection: Connection, on: Link.On?, world: World
         if (!active) return@LaunchedEffect screen.leave()
         model.terminals.use(connection.id, tab.id, interactive)
         if (on != null && room != IntSize.Zero && session?.running == true) {
-            if (ours) settle()
-            screen.open(Screen.Wish(on.mac, session.socket, session.pid, via, ours)) { latestFit }
+            screen.open(Screen.Wish(on.mac, session.socket, session.pid, via, ours)) {
+                settle()
+                latestFit
+            }
         }
     }
     // The keyboard closes as soon as the user leaves, so what fits then doesn't count.
@@ -171,6 +175,20 @@ fun TerminalTab(model: Model, connection: Connection, on: Link.On?, world: World
     val window = LocalView.current
     val ime = WindowInsets.ime
     val keyboardOpen by remember(ime, density) { derivedStateOf { ime.getBottom(density) > 0 } }
+    val focus = LocalFocusManager.current
+    // Android opens the keyboard again when the user comes back, also when they had closed it, as
+    // long as something has the focus that it types into. With a real keyboard, that has to stay.
+    var typing by remember { mutableStateOf(false) }
+    LaunchedEffect(here) {
+        if (here) snapshotFlow { keyboardOpen }.collectLatest {
+            // It also closes while the user leaves.
+            delay(500)
+            typing = it
+        } else if (active && !typing && window.resources.configuration.hardKeyboardHidden != Configuration.HARDKEYBOARDHIDDEN_NO) {
+            keys.view?.clearFocus()
+            focus.clearFocus()
+        }
+    }
     /** What to open the keyboard for, as soon as that is on screen. */
     var wake by remember { mutableStateOf<Into?>(null) }
     LaunchedEffect(wake) {
@@ -287,8 +305,7 @@ fun TerminalTab(model: Model, connection: Connection, on: Link.On?, world: World
 
 /** Closes the keyboard, whatever it types into. Compose's own way only does it for Compose's text fields. */
 fun View.closeKeyboard() {
-    // The window's insets controller can do it too, but then Android opens it again when the user comes back to the app.
-    context.getSystemService(InputMethodManager::class.java).hideSoftInputFromWindow(windowToken, 0)
+    windowInsetsController?.hide(android.view.WindowInsets.Type.ime())
 }
 
 /** What the keyboard types into. */
