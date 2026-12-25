@@ -101,17 +101,17 @@ fun Menu(vararg entries: Pair<String, () -> Unit>) {
     }
 }
 
-/** Asks for one line of text. [optional] allows an empty one. */
+/** Asks for one line of text, starting with [old]. [optional] allows an empty one. */
 @Composable
-fun Ask(title: String, label: String, optional: Boolean = false, onClose: () -> Unit, onText: (String) -> Unit) {
-    var text by remember { mutableStateOf("") }
+fun Ask(title: String, label: String, optional: Boolean = false, old: String = "", button: String = "Create", onClose: () -> Unit, onText: (String) -> Unit) {
+    var text by remember { mutableStateOf(old) }
     AlertDialog(
         onClose,
         {
             TextButton({
                 onClose()
                 onText(text.trim())
-            }, enabled = optional || text.isNotBlank()) { Text("Create") }
+            }, enabled = optional || text.isNotBlank()) { Text(button) }
         },
         dismissButton = { TextButton(onClose) { Text("Cancel") } },
         title = { Text(title) },
