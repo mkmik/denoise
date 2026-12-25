@@ -23,17 +23,20 @@ jobs:
         id: bins
         with:
           path: ~/bins
-          key: bins-2
+          key: bins-3
       - name: Build den and dennet
         if: steps.bins.outputs.cache-hit != 'true'
         run: |
           mkdir -p ~/bins && cd "$RUNNER_TEMP"
           git clone -q https://github.com/mkmik/den && git clone -q https://github.com/mkmik/dennet
           (cd den && zig build -Doptimize=ReleaseSafe -Dtarget=x86_64-linux-musl && cp zig-out/bin/den ~/bins/)
+          (cd den && git checkout -q 3b9063c && zig build -Doptimize=ReleaseSafe -Dtarget=x86_64-linux-musl && cp zig-out/bin/den ~/bins/den-old)
           (cd dennet && go build -o ~/bins/dennet .)
       - name: Start sshd and dennet
         run: |
           mkdir -p ~/.ssh && cd "$RUNNER_TEMP" && sudo cp ~/bins/* /usr/local/bin/
+          sudo mv /usr/local/bin/den /usr/local/bin/den-new
+          printf '#!/bin/sh\ncase "$* " in *"/dens/sh "*) exec /usr/local/bin/den-old "$@";; esac\nexec /usr/local/bin/den-new "$@"\n' | sudo tee /usr/local/bin/den > /dev/null && sudo chmod +x /usr/local/bin/den
           printf '#!/bin/sh\nexec /usr/bin/nc -N "$@"\n' | sudo tee /usr/local/bin/nc > /dev/null && sudo chmod +x /usr/local/bin/nc
           test -x /usr/sbin/sshd || sudo apt-get install -y openssh-server
           sudo mkdir -p /run/sshd
