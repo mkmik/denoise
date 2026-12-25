@@ -23,26 +23,8 @@ def start(): sh("am start -n pub.mkm.denoise/.MainActivity"); time.sleep(5); che
 def pin():
     if find("Unlock the SSH key"): sh(f"input text {PIN}"); sh("input keyevent KEYCODE_ENTER"); time.sleep(3); return True
 
-step("install"); print(adb("uninstall", "pub.mkm.denoise")); print(adb("install", "app.apk", timeout=200)); connect("runner@10.0.2.2:2222", authorize)
-sh("input keyevent KEYCODE_SLEEP"); unlock(); start()
-def state(): 
-    all_ = [t for t in texts()]; r = {k: k in all_ for k in ("Parent", "Child", "Closed on the Mac", "Inside")}; print("   ", r, [t for t in all_ if t.startswith(("▾", "▸"))]); return r
-def expect(child, inside):
-    r = state()
-    if (r["Child"], r["Inside"]) != (child, inside): shot("wrong"); raise SystemExit("folds are wrong")
-def again(): sh("am force-stop pub.mkm.denoise"); time.sleep(1); start(); wait("^Home$"); time.sleep(3)
-def scroll(): sh(f"input swipe {W//2} {int(H*.8)} {W//2} {int(H*.3)} 300"); time.sleep(1.5)
+step("icon"); unlock(); sh("input keyevent KEYCODE_HOME"); time.sleep(2)
 W, H = map(int, re.findall(r"(\d+)x(\d+)", sh("wm size"))[-1])
-def down():
-    for _ in range(4): sh(f"input swipe {W//2} {int(H*.8)} {W//2} {int(H*.25)} 200"); time.sleep(.6)
-    time.sleep(1)
-def see(name): shot(name); t = texts(); print("   ", t[-14:]); return t
-step("hosts"); down(); t = see("open")
-if not any(x.endswith("attic") and x.startswith("▾") for x in t): raise SystemExit("no attic")
-tap("^▾ loop$"); time.sleep(1); tap("^▾ attic$"); time.sleep(1); t = see("folded")
-if "Not reached yet" in t or "▸ attic" not in t or "▸ loop" not in t: raise SystemExit("not folded")
-step("restart"); again(); down(); t = see("restarted")
-if "Not reached yet" in t or "▸ attic" not in t or "▸ loop" not in t: raise SystemExit("forgotten")
-tap("^▸ loop$"); time.sleep(1.5); down(); t = see("unfolded")
-if "▾ loop" not in t and "Parent" not in t: raise SystemExit("not unfolded")
+sh(f"input swipe {W//2} {int(H*.8)} {W//2} {int(H*.2)} 300"); time.sleep(3); shot("apps")
+sh("am force-stop pub.mkm.denoise; am start -n pub.mkm.denoise/.MainActivity & sleep 0.6"); shot("splash"); time.sleep(4); check(); shot("started")
 print("ALL STEPS DONE")
