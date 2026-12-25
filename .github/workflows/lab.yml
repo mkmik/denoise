@@ -79,7 +79,16 @@ jobs:
         run: |
           mkdir -p shots
           timeout 60 adb logcat -d -t 4000 > shots/logcat.txt || true
-          tail -30 "$RUNNER_TEMP/sshd.log" "$RUNNER_TEMP/dennet.log" "$RUNNER_TEMP/emulator.log" || true
+          for f in sshd dennet emulator; do echo "== $f"; tail -n 15 "$RUNNER_TEMP/$f.log" || true; done
+          pip install -q pillow --break-system-packages || pip install -q pillow
+          python3 - <<'P'
+          import base64, glob, io
+          from PIL import Image
+          for f in sorted(glob.glob("shots/*.png")):
+              i = Image.open(f).convert("RGB"); i.thumbnail((420, 940))
+              b = io.BytesIO(); i.save(b, "JPEG", quality=70)
+              print("PIC", f.split("/")[1], base64.b64encode(b.getvalue()).decode())
+          P
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: always()
         with:

@@ -80,7 +80,7 @@ def check():
     log = crash()
     if "pub.mkm.denoise" in log:
         shot("crash")
-        print("=== CRASH ===\n" + log[-9000:], flush=True)
+        print("=== CRASH ===\n" + log[:7000], flush=True)
         raise SystemExit("denoise crashed")
 
 
