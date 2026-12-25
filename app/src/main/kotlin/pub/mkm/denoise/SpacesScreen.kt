@@ -88,10 +88,10 @@ fun Banner(connection: Connection, link: Link, unlock: () -> Unit, details: () -
 
 /** A "⋮" button with a menu: names and what they do. */
 @Composable
-fun Menu(vararg entries: Pair<String, () -> Unit>) {
+fun Menu(vararg entries: Pair<String, () -> Unit>, modifier: Modifier = Modifier) {
     var open by remember { mutableStateOf(false) }
     Box {
-        TextButton({ open = true }, Modifier.semantics { contentDescription = "Menu" }) { Text("⋮", style = MaterialTheme.typography.titleLarge) }
+        TextButton({ open = true }, modifier.semantics { contentDescription = "Menu" }) { Text("⋮", style = MaterialTheme.typography.titleLarge) }
         DropdownMenu(open, { open = false }) {
             for ((name, action) in entries) DropdownMenuItem({ Text(name) }, {
                 open = false

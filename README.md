@@ -43,7 +43,8 @@ It needs Android 17 or later, and a Mac with Remote Login (sshd) on.
    for f in /etc/ssh/ssh_host_*_key.pub; do ssh-keygen -lf $f; done
    ```
 
-5. Tap a Space, then swipe between its tabs. In a terminal, pinch to zoom and
+5. Tap a Space, then swipe between its tabs, or tap their numbers. Tap the
+   Space's name to see the tabs' titles. In a terminal, pinch to zoom and
    drag to scroll back.
 
 Tailscale (or another VPN) and the internet work as they are. To connect
