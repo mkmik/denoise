@@ -16,8 +16,8 @@ fun linkAt(text: String, at: Int): String? = LINK.findAll(text).firstOrNull { at
  * One terminal: libghostty-vt keeps the screen, and [draw] paints the rows that changed into
  * [bitmap]. Not thread safe; everything runs on the main thread.
  */
-class Vt(cols: Int, rows: Int, textSize: Float, colors: TerminalColors?) : AutoCloseable {
-    private val paint = paint(textSize)
+class Vt(cols: Int, rows: Int, textSize: Float, private var face: Face, colors: TerminalColors?) : AutoCloseable {
+    private val paint = paint(textSize, face)
 
     var cols = 0
         private set
@@ -49,14 +49,16 @@ class Vt(cols: Int, rows: Int, textSize: Float, colors: TerminalColors?) : AutoC
 
     init {
         if (colors != null) setColors(handle, colors.toArray())
-        layout(cols, rows, textSize)
+        layout(cols, rows, textSize, face)
     }
 
-    /** Changes the size, in cells, and that of the letters, in pixels. */
-    fun layout(cols: Int, rows: Int, textSize: Float) {
-        if (handle == 0L || (cols == this.cols && rows == this.rows && textSize == paint.textSize)) return
+    /** Changes the size, in cells, that of the letters, in pixels, and their font. */
+    fun layout(cols: Int, rows: Int, textSize: Float, face: Face) {
+        if (handle == 0L || (cols == this.cols && rows == this.rows && textSize == paint.textSize && face === this.face)) return
+        this.face = face
+        paint.typeface = face.regular
         paint.textSize = textSize
-        val (w, h) = cell(textSize)
+        val (w, h) = cell(textSize, face)
         cellW = w
         cellH = h
         ascent = -paint.fontMetrics.ascent
@@ -118,7 +120,9 @@ class Vt(cols: Int, rows: Int, textSize: Float, colors: TerminalColors?) : AutoC
             if (flags and INVISIBLE != 0 || (cp <= 32 && flags and (UNDERLINE or STRIKE) == 0)) continue
             paint.color = cells[i + 1]
             if (flags and FAINT != 0) paint.alpha = 128
-            paint.isFakeBoldText = flags and BOLD != 0
+            val bold = flags and BOLD != 0
+            paint.typeface = if (bold && face.bold != null) face.bold else face.regular
+            paint.isFakeBoldText = bold && face.bold == null
             paint.textSkewX = if (flags and ITALIC != 0) -0.2f else 0f
             paint.isUnderlineText = flags and UNDERLINE != 0
             paint.isStrikeThruText = flags and STRIKE != 0
@@ -143,6 +147,12 @@ class Vt(cols: Int, rows: Int, textSize: Float, colors: TerminalColors?) : AutoC
      * itself, returns what to send it instead.
      */
     fun scroll(lines: Int, x: Int, y: Int, typing: Boolean): ByteArray? = if (handle == 0L) null else scroll(handle, lines, x, y, typing)
+
+    /** What the program wants to know of the mouse: 0 for nothing, 1 for clicks, 2 for clicks and drags. */
+    val wantsMouse get() = if (handle == 0L) 0 else wantsMouse(handle)
+
+    /** What to send when a [button] does [action] on cell x, y, both from [Mouse]. Nothing when the program doesn't want to know. */
+    fun mouse(action: Int, button: Int, x: Int, y: Int): ByteArray = if (handle == 0L) ByteArray(0) else mouse(handle, action, button, x, y)
 
     /** What to send for a key: one of [Key], or [char], with the modifiers [mods]. */
     fun key(key: Int, mods: Int = 0, char: Int = 0): ByteArray = if (handle == 0L) ByteArray(0) else key(handle, key, mods, char)
@@ -196,6 +206,16 @@ class Vt(cols: Int, rows: Int, textSize: Float, colors: TerminalColors?) : AutoC
         fun of(c: Char) = if (c in 'a'..'z') A + (c - 'a') else 0
     }
 
+    /** GHOSTTY_MOUSE_ACTION_* and GHOSTTY_MOUSE_BUTTON_* in ghostty/vt/mouse/event.h. */
+    object Mouse {
+        const val PRESS = 0
+        const val RELEASE = 1
+        const val MOVE = 2
+
+        const val LEFT = 1
+        const val RIGHT = 2
+    }
+
     companion object {
         // GHOSTTY_STYLE_FLAG_* in ghostty/vt/style.h; UNDERLINE covers all its kinds.
         private const val BOLD = 1
@@ -208,13 +228,13 @@ class Vt(cols: Int, rows: Int, textSize: Float, colors: TerminalColors?) : AutoC
         /** FLAG_MORE in vt.c. */
         private const val MORE = 1 shl 30
 
-        private fun paint(textSize: Float) = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            typeface = Typeface.MONOSPACE
+        private fun paint(textSize: Float, face: Face) = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            typeface = face.regular
             this.textSize = textSize
         }
 
         /** The width and height of a cell, in pixels, for letters of [textSize]. */
-        fun cell(textSize: Float): Pair<Int, Int> = paint(textSize).run {
+        fun cell(textSize: Float, face: Face): Pair<Int, Int> = paint(textSize, face).run {
             ceil(measureText("M")).toInt() to ceil(fontMetrics.run { descent - ascent }).toInt()
         }
 
@@ -235,6 +255,8 @@ class Vt(cols: Int, rows: Int, textSize: Float, colors: TerminalColors?) : AutoC
         @JvmStatic private external fun atBottom(h: Long): Boolean
         @JvmStatic private external fun toBottom(h: Long)
         @JvmStatic private external fun key(h: Long, key: Int, mods: Int, char: Int): ByteArray
+        @JvmStatic private external fun wantsMouse(h: Long): Int
+        @JvmStatic private external fun mouse(h: Long, action: Int, button: Int, x: Int, y: Int): ByteArray
         @JvmStatic private external fun scroll(h: Long, lines: Int, x: Int, y: Int, typing: Boolean): ByteArray?
         @JvmStatic private external fun paste(h: Long, text: ByteArray): ByteArray?
     }

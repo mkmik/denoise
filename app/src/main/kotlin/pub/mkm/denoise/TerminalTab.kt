@@ -15,7 +15,8 @@ import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.Orientation
-import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.rememberScrollableState
 import androidx.compose.foundation.gestures.rememberTransformableState
 import androidx.compose.foundation.gestures.scrollable
@@ -71,11 +72,16 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.drawscope.withTransform
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.input.pointer.PointerInputScope
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.onLongClick
@@ -92,7 +98,8 @@ import kotlinx.coroutines.flow.collectLatest
 /**
  * A terminal tab. It starts out reading: the terminal keeps the size it has on the Mac. Typing
  * makes it fit the phone. [active] means that the user is looking at it; see [Terminals] for what
- * happens to the others. [sizing] means that the user is choosing the size of the letters.
+ * happens to the others. [sizing] means that the user is choosing the size
+ * of the letters, or their font.
  */
 @Composable
 fun TerminalTab(model: Model, connection: Connection, on: Link.On?, world: World, tab: Tab, active: Boolean, sizing: Boolean, openUrl: (String) -> Unit) {
@@ -113,8 +120,8 @@ fun TerminalTab(model: Model, connection: Connection, on: Link.On?, world: World
     var room by remember { mutableStateOf(IntSize.Zero) }
     val density = LocalDensity.current
     val textSize = with(density) { model.font.sp.toPx() }
-    val fit = remember(room, textSize) {
-        val (w, h) = Vt.cell(textSize)
+    val fit = remember(room, textSize, model.face) {
+        val (w, h) = Vt.cell(textSize, model.face)
         Fit((room.width / w).coerceIn(10, 500), (room.height / h).coerceIn(4, 300), textSize)
     }
     val latestFit by rememberUpdatedState(fit)
@@ -146,6 +153,9 @@ fun TerminalTab(model: Model, connection: Connection, on: Link.On?, world: World
     val keys = remember(screen) { Keys(screen::send) { screen.vt } }
     val messageFocus = remember { FocusRequester() }
     val keyboard = LocalSoftwareKeyboardController.current
+    // Compose's own way only closes the keyboard of its own text fields.
+    val window = LocalView.current
+    val closeKeyboard: () -> Unit = { window.windowInsetsController?.hide(android.view.WindowInsets.Type.ime()) }
     val ime = WindowInsets.ime
     val keyboardOpen by remember(ime, density) { derivedStateOf { ime.getBottom(density) > 0 } }
     /** What to open the keyboard for, as soon as that is on screen. */
@@ -166,7 +176,7 @@ fun TerminalTab(model: Model, connection: Connection, on: Link.On?, world: World
         // The padding comes before the size is taken, so that [fit] counts only the cells inside it.
         Box(Modifier.weight(1f).fillMaxWidth().padding(2.dp).onSizeChanged { room = it }) {
             if (typing) AndroidView({ KeyView(it, keys).also { v -> keys.view = v } }, Modifier.size(1.dp))
-            Picture(model, screen, typing, sizing, { if (composing) messageHeight else 0 }, textSize, openUrl) { if (typing) keys.view?.show() }
+            Picture(model, screen, typing, sizing, { if (composing) messageHeight else 0 }, textSize, openUrl)
             // Over an old picture, says only what is wrong: the new one is on its way.
             val note = when {
                 session == null -> "This terminal is gone"
@@ -195,7 +205,7 @@ fun TerminalTab(model: Model, connection: Connection, on: Link.On?, world: World
                 wake = Into.TERMINAL
             },
             onDone = {
-                keyboard?.hide()
+                closeKeyboard()
                 composing = false
                 typing = false
             },
@@ -211,7 +221,7 @@ fun TerminalTab(model: Model, connection: Connection, on: Link.On?, world: World
                 }
             },
             onKeyboard = {
-                if (keyboardOpen) keyboard?.hide()
+                if (keyboardOpen) closeKeyboard()
                 else {
                     typing = true
                     wake = if (composing) Into.MESSAGE else Into.TERMINAL
@@ -235,7 +245,7 @@ private const val UNDER_CURSOR = 3
 
 /** [covered] is how much of the bottom is behind something else. */
 @Composable
-private fun Picture(model: Model, screen: Screen, typing: Boolean, sizing: Boolean, covered: () -> Int, textSize: Float, openUrl: (String) -> Unit, onTap: () -> Unit) {
+private fun Picture(model: Model, screen: Screen, typing: Boolean, sizing: Boolean, covered: () -> Int, textSize: Float, openUrl: (String) -> Unit) {
     val vt = screen.vt ?: return
     var size by remember { mutableStateOf(Size.Zero) }
     var zoom by remember { mutableFloatStateOf(1f) }
@@ -244,6 +254,7 @@ private fun Picture(model: Model, screen: Screen, typing: Boolean, sizing: Boole
     var finger by remember { mutableStateOf(Offset.Zero) }
     var spoken by remember { mutableStateOf("") }
     var copying by remember { mutableStateOf<String?>(null) }
+    val haptics = LocalHapticFeedback.current
     val scale: () -> Float = {
         val whole = size.width / vt.bitmap.width
         when {
@@ -302,10 +313,34 @@ private fun Picture(model: Model, screen: Screen, typing: Boolean, sizing: Boole
                 onLongClick("Select text") { copying = vt.copy(); true }
             }
             .pointerInput(vt, typing, sizing, textSize) {
-                detectTapGestures(onLongPress = { copying = vt.copy() }, onPress = { finger = it }) { at ->
-                    val (x, y) = cellAt(at)
-                    vt.link(x, y)?.let(openUrl) ?: onTap()
-                }
+                touches(object : Touches {
+                    private var cell = 0 to 0
+                    override fun down(at: Offset) {
+                        finger = at
+                    }
+
+                    override fun tap(at: Offset, fingers: Int) {
+                        val (x, y) = cellAt(at)
+                        val url = if (fingers == 1) vt.link(x, y) else null
+                        if (url != null) return openUrl(url)
+                        if (x >= vt.cols || y >= vt.rows) return
+                        val button = if (fingers == 1) Vt.Mouse.LEFT else Vt.Mouse.RIGHT
+                        screen.mouse(Vt.Mouse.PRESS, button, x, y)
+                        screen.mouse(Vt.Mouse.RELEASE, button, x, y)
+                    }
+
+                    override fun mayDrag() = (screen.wantsMouse == 2).also { if (it) haptics.performHapticFeedback(HapticFeedbackType.LongPress) }
+                    override fun drag(action: Int, at: Offset) {
+                        val now = cellAt(at).let { (x, y) -> x.coerceIn(0, vt.cols - 1) to y.coerceIn(0, vt.rows - 1) }
+                        if (action == Vt.Mouse.MOVE && now == cell) return
+                        cell = now
+                        screen.mouse(action, Vt.Mouse.LEFT, now.first, now.second)
+                    }
+
+                    override fun hold() {
+                        copying = vt.copy()
+                    }
+                })
             }
             .scrollable(rememberScrollableState { drag(it); it }, Orientation.Vertical)
             .transformable(
@@ -333,6 +368,66 @@ private fun Picture(model: Model, screen: Screen, typing: Boolean, sizing: Boole
                 Size(vt.cellW.toFloat(), vt.cellH.toFloat()),
             )
         }
+    }
+}
+
+/** What [touches] finds. */
+private interface Touches {
+    fun down(at: Offset)
+    fun tap(at: Offset, fingers: Int)
+
+    /** Asked after a while with one finger that stays in place: whether that may become a drag. */
+    fun mayDrag(): Boolean
+
+    /** The finger moves after all: a press where it was, moves, and at last a release. [action] is from [Vt.Mouse]. */
+    fun drag(action: Int, at: Offset)
+
+    /** One finger stayed in place. */
+    fun hold()
+}
+
+/** Finds taps, holds, and drags after a hold. A finger that moves sooner is for scrolling, zooming or the next tab. */
+private suspend fun PointerInputScope.touches(on: Touches) = awaitEachGesture {
+    val down = awaitFirstDown()
+    down.consume()
+    on.down(down.position)
+    val starts = mutableMapOf(down.id to down.position)
+    val slop = viewConfiguration.touchSlop
+    var moved = false
+    val lifted = withTimeoutOrNull(viewConfiguration.longPressTimeoutMillis) {
+        while (true) {
+            val changes = awaitPointerEvent().changes
+            moved = changes.any { it.isConsumed || (it.position - starts.getOrPut(it.id) { it.position }).getDistance() > slop }
+            if (moved || changes.none { it.pressed }) {
+                if (!moved) changes.forEach { it.consume() }
+                break
+            }
+        }
+    }
+    if (!moved && lifted != null && starts.size <= 2) on.tap(down.position, starts.size)
+    if (moved || lifted != null || starts.size > 1) return@awaitEachGesture
+    val mayDrag = on.mayDrag()
+    if (!mayDrag) on.hold()
+    var last = down.position
+    var dragging = false
+    try {
+        while (true) {
+            // The first pass: scrolling and the tabs then see that it is taken.
+            val changes = awaitPointerEvent(PointerEventPass.Initial).changes
+            changes.forEach { it.consume() }
+            val finger = changes.find { it.id == down.id } ?: break
+            if (!finger.pressed) break
+            last = finger.position
+            if (mayDrag && !dragging && (last - down.position).getDistance() > slop) {
+                dragging = true
+                on.drag(Vt.Mouse.PRESS, down.position)
+            }
+            if (dragging) on.drag(Vt.Mouse.MOVE, last)
+        }
+        if (mayDrag && !dragging) on.hold()
+    } finally {
+        // Also when this is cut short: the program must not think that the button is still down.
+        if (dragging) on.drag(Vt.Mouse.RELEASE, last)
     }
 }
 

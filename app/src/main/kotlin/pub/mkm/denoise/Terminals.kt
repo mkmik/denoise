@@ -55,11 +55,11 @@ class Recent<T : Any>(private val max: Int, private val mayGo: (T) -> Boolean, p
  * The terminals looked at last. They stay connected, so that going back to one is instant. One
  * that had to be disconnected keeps its picture, and shows it until it is connected again.
  */
-class Terminals(private val scope: CoroutineScope, private val colors: () -> TerminalColors?) {
+class Terminals(private val scope: CoroutineScope, private val colors: () -> TerminalColors?, private val face: () -> Face) {
     private val screens = Recent<Screen>(MAX, { !it.shown }, { it.close() })
 
     /** The terminal of the tab with id [tab] on the [connection] with that id. */
-    fun get(connection: String, tab: String): Screen = screens.get("$connection $tab") { Screen(colors(), scope) }
+    fun get(connection: String, tab: String): Screen = screens.get("$connection $tab") { Screen(colors(), face, scope) }
 
     /** The ids of the connection and the tab that the user looked at last. */
     var last: Pair<String, String>? = null
@@ -80,6 +80,9 @@ class Terminals(private val scope: CoroutineScope, private val colors: () -> Ter
     fun disconnect(connection: String? = null) = screens.list(of(connection)).forEach { it.disconnect() }
     fun clear(connection: String? = null) = screens.clear(of(connection))
 
+    /** The font is another one now. */
+    fun refont() = screens.list().forEach { it.refont() }
+
     private fun of(connection: String?): (String) -> Boolean = { connection == null || it.startsWith("$connection ") }
 
     private companion object {
@@ -95,7 +98,7 @@ data class Fit(val cols: Int, val rows: Int, val textSize: Float) {
 }
 
 /** A den's terminal. Everything runs on the main thread. */
-class Screen(private val colors: TerminalColors?, private val scope: CoroutineScope) : AutoCloseable {
+class Screen(private val colors: TerminalColors?, private val face: () -> Face, private val scope: CoroutineScope) : AutoCloseable {
     /** What to connect to: a den's socket and process, on the Mac or [via] it. When [typing], the terminal gets our size. */
     data class Wish(val mac: Mac, val socket: String, val pid: Int, val via: String?, val typing: Boolean)
 
@@ -252,10 +255,25 @@ class Screen(private val colors: TerminalColors?, private val scope: CoroutineSc
 
     private fun layout(cols: Int, rows: Int) {
         if (cols !in 1..1000 || rows !in 1..1000) throw IOException("The terminal is $cols×$rows")
-        // Android refuses to draw bitmaps over 100 MB, or wider than 16384 pixels.
-        val most = minOf(sqrt(25e6f / (cols * rows)), 20_000f / cols).coerceAtLeast(2f)
+        val face = face()
+        // Android refuses to draw bitmaps over 100 MB, with 4 bytes a pixel, or wider than 16384 pixels.
+        val (w, h) = Vt.cell(100f, face)
+        val most = 100 * minOf(sqrt(18e6f / (cols * rows) / (w * h)), 12_000f / (cols * w)).coerceAtLeast(0.02f)
         val textSize = minOf(fit?.textSize ?: READING_TEXT, most)
-        vt?.layout(cols, rows, textSize) ?: run { vt = Vt(cols, rows, textSize, colors).also { it.rest(!shown) } }
+        vt?.layout(cols, rows, textSize, face) ?: run { vt = Vt(cols, rows, textSize, face, colors).also { it.rest(!shown) } }
+    }
+
+    fun refont() {
+        vt?.run { layout(cols, rows) }
+        changed.trySend(Unit)
+    }
+
+    /** What the program wants to know of the mouse, as [Vt.wantsMouse] says it. Nothing while it can't be told. */
+    val wantsMouse get() = vt?.takeIf { attached && fit != null && it.atBottom }?.wantsMouse ?: 0
+
+    /** Tells the program that a [button] does [action] on cell x, y, if it wants to know. */
+    fun mouse(action: Int, button: Int, x: Int, y: Int) {
+        if (wantsMouse > 0) vt?.let { send(it.mouse(action, button, x, y)) }
     }
 
     /** The phone's own size changed while typing. When [loose], a few lines more or less are not worth making the program draw everything again. */

@@ -14,6 +14,9 @@ on your machine.
   renames tabs and Spaces.
 - It connects to several machines at the same time, each with its own part of
   the list. It also reaches the Hosts that their dennets know.
+- Tap, drag and scroll in programs that use the mouse, such as htop.
+- Choose the terminals' font and text size in Settings, and see them change. It
+  comes with Inconsolata, and takes any font file.
 - It has a dark theme, and an Acme one for paper lovers. Choose in Settings.
 - It stays connected while you use other apps. A notification says so, and has
   a button to disconnect.
@@ -89,4 +92,5 @@ gradle testDebugUnitTest assembleRelease
 
 ## License
 
-MIT. See [LICENSE](LICENSE).
+MIT. See [LICENSE](LICENSE). Inconsolata, in `app/src/main/res/font`, has the
+[SIL Open Font License](app/src/main/assets/inconsolata-license.txt).

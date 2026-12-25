@@ -16,6 +16,7 @@ import androidx.activity.SystemBarStyle
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
+import androidx.activity.result.contract.ActivityResultContracts.OpenDocument
 import androidx.activity.result.contract.ActivityResultContracts.RequestPermission
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -63,7 +64,7 @@ class MainActivity : ComponentActivity() {
     private var link by mutableStateOf<String?>(null)
     private var settings by mutableStateOf(false)
 
-    /** Whether the user is choosing the size of the letters in terminals. */
+    /** Whether the user is choosing the size of the letters in terminals, and their font. */
     private var sizing by mutableStateOf(false)
 
     /** The id of the connection whose settings are on screen, [NEW] for a new one, or null. */
@@ -78,6 +79,7 @@ class MainActivity : ComponentActivity() {
     }
     // Once it may, the notification that says we are connected has to be posted again.
     private val askNotes = registerForActivityResult(RequestPermission()) { granted -> if (granted && model.connections.value.any { it.link.value != Link.Off }) LinkService.start(this) }
+    private val pickFont = registerForActivityResult(OpenDocument()) { if (it != null) model.takeFace(it) }
     private val askLocal = registerForActivityResult(RequestPermission()) { granted -> if (granted) model.kick() }
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -104,9 +106,12 @@ class MainActivity : ComponentActivity() {
                 MaterialTheme(theme.colors) {
                     Surface(Modifier.fillMaxSize()) { Box(Modifier.safeDrawingPadding().imePadding()) {
                         Content()
-                        if (sizing && !settings && editing == null) TextSizePanel(
-                            model.font, space == null, Modifier.align(Alignment.TopCenter), model::chooseFont,
-                        ) { sizing = false }
+                        if (sizing && !settings && editing == null) TextPanel(
+                            model, space == null, Modifier.align(Alignment.TopCenter), { pickFont.launch(arrayOf("*/*")) },
+                        ) {
+                            sizing = false
+                            model.faceProblem = ""
+                        }
                     } }
                 }
             }
@@ -202,7 +207,7 @@ class MainActivity : ComponentActivity() {
         val edited = all.find { it.connection.id == editing }
         when {
             editing == NEW || edited != null -> key(editing) { Edit(edited, all) { editing = null } }
-            settings -> SettingsScreen(model, all, { editing = it?.id ?: NEW }, ::chooseSize) { settings = false }
+            settings -> SettingsScreen(model, all, { editing = it?.id ?: NEW }, ::chooseText) { settings = false }
             all.isEmpty() -> Edit(null, all, null)
             here != null && (now != null || !here.world.loaded) -> {
                 val details = { editing = here.connection.id }
@@ -231,8 +236,8 @@ class MainActivity : ComponentActivity() {
         }, back,
     )
 
-    /** Leaves the settings for the terminal that was used last, because there you see what a size does. */
-    private fun chooseSize() {
+    /** Leaves the settings for the terminal that was used last, because there you see what a choice does. */
+    private fun chooseText() {
         settings = false
         sizing = true
         val (connection, id) = model.terminals.last ?: return
