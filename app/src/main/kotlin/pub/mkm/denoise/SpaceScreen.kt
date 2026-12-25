@@ -92,7 +92,8 @@ fun SpaceScreen(
                 if (tab != null) add("Rename Tab…" to { renaming = tab })
             }.toTypedArray(), modifier = size)
         }
-        Box(Modifier.weight(1f)) {
+        // The TextPanel reaches below the header. It must not hide the letters that it changes.
+        Box(Modifier.weight(1f).padding(top = if (sizing) 56.dp else 0.dp)) {
             Column(Modifier.fillMaxSize()) {
                 Banner(connection, link, unlock, details)
                 if (tabs.isEmpty()) Column(Modifier.fillMaxSize().padding(24.dp), Arrangement.spacedBy(12.dp), Alignment.CenterHorizontally) {
