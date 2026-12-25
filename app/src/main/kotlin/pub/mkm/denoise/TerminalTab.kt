@@ -173,7 +173,9 @@ fun TerminalTab(model: Model, connection: Connection, on: Link.On?, world: World
     // The keys in the bar, as many as fit, and the panel with the others. While the user chooses
     // keys for the bar, [place] is the one that the next key goes to.
     val barWidth = with(density) { room.width.toDp() + 4.dp }
-    val bar = model.keys.take(places(barWidth, with(density) { 48.sp.toDp() }))
+    // Grows with the letters that Android is set to.
+    val keyWidth = with(density) { 14.sp.toDp() * 3.5f }
+    val bar = model.keys.take(places(barWidth, keyWidth))
     var more by remember { mutableStateOf(false) }
     var place by remember { mutableStateOf<Int?>(null) }
     val closePanel = {
@@ -216,7 +218,7 @@ fun TerminalTab(model: Model, connection: Connection, on: Link.On?, world: World
                 if (!screen.atBottom) FilledTonalButton(screen::toBottom, Modifier.padding(8.dp)) { Text("↓ Newest") }
                 Column(Modifier.onSizeChanged { overlayHeight = it.height }) {
                     if (interactive && more) KeyPanel(
-                        keys, bar, (barWidth / 58.dp).toInt().coerceAtLeast(1), screen.attached, place, Modifier.padding(bottom = 2.dp),
+                        keys, bar, columns(barWidth, keyWidth), screen.attached, place, Modifier.padding(bottom = 2.dp),
                         onChoosing = { place = if (it) 0 else null },
                         onKey = { key ->
                             // On to the next place, so that you can fill the bar in one go.

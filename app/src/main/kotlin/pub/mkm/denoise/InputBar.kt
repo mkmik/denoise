@@ -38,7 +38,6 @@ import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
-import androidx.compose.ui.unit.coerceAtLeast
 import androidx.compose.ui.unit.dp
 
 /** The keys that a phone lacks, in the order in which the panel shows them. Their names get saved. */
@@ -50,7 +49,7 @@ enum class SpecialKey(val label: String, val spoken: String, private val key: In
     DOWN("↓", "Down", Vt.Key.DOWN),
     LEFT("←", "Left", Vt.Key.LEFT),
     RIGHT("→", "Right", Vt.Key.RIGHT),
-    ENTER("⏎", "Enter", Vt.Key.ENTER),
+    ENTER("Enter", "Enter", Vt.Key.ENTER),
     SHIFT_TAB("⇧Tab", "Shift Tab", Vt.Key.TAB, Vt.Key.SHIFT),
     CTRL_C("^C", "Control C"),
     ALT("Alt", "Alt", mods = Vt.Key.ALT),
@@ -94,8 +93,14 @@ internal fun List<SpecialKey>.placed(key: SpecialKey, place: Int): List<SpecialK
 private val FIXED = 192.dp
 private val GAP = 4.dp
 
-/** How many keys of at least [key] wide fit in a bar of [width]. */
-internal fun places(width: Dp, key: Dp): Int = ((width - FIXED + GAP) / (key.coerceAtLeast(48.dp) + GAP)).toInt().coerceIn(1, SpecialKey.entries.size)
+/** How many keys of [key] wide fit in a bar of [width]. */
+internal fun places(width: Dp, key: Dp): Int = ((width - FIXED + GAP) / (key + GAP)).toInt().coerceIn(1, SpecialKey.entries.size)
+
+/** How many of them fit next to each other in the panel. */
+internal fun columns(width: Dp, key: Dp): Int = ((width - 8.dp) / (key + GAP)).toInt().coerceAtLeast(1)
+
+/** How many columns the text button in the panel takes. */
+private const val BUTTON = 4
 
 /**
  * The bar under a terminal. It is always one line and equally high, so the terminal doesn't
@@ -170,17 +175,24 @@ fun KeyPanel(
     val colors = MaterialTheme.colorScheme
     Surface(modifier.fillMaxWidth(), RoundedCornerShape(12.dp), colors.surfaceContainerHigh, border = BorderStroke(1.dp, colors.outline)) {
         Column(Modifier.padding(4.dp)) {
-            if (place != null) Text(
-                "Tap a place in the bar, then the key you want there.", Modifier.padding(horizontal = 8.dp, vertical = 8.dp), style = MaterialTheme.typography.bodyMedium,
-            )
-            for (row in SpecialKey.entries.filter { place != null || it !in bar }.chunked(columns)) Row(Modifier.fillMaxWidth(), Arrangement.spacedBy(GAP)) {
+            if (place != null) Row(verticalAlignment = Alignment.CenterVertically) {
+                Text("Tap a place in the bar, then the key you want there.", Modifier.weight(1f).padding(horizontal = 8.dp), style = MaterialTheme.typography.bodyMedium)
+                TextButton({ onChoosing(false) }) { Text("Done") }
+            }
+            val button: @Composable (Modifier) -> Unit = { TextButton({ onChoosing(true) }, it) { Text("Choose keys for the bar", maxLines = 1) } }
+            val rows = SpecialKey.entries.filter { place != null || it !in bar }.chunked(columns)
+            // The button goes next to the last keys if there is room.
+            val beside = columns - (rows.lastOrNull()?.size ?: columns) >= BUTTON
+            for (row in rows) Row(Modifier.fillMaxWidth(), Arrangement.spacedBy(GAP), Alignment.CenterVertically) {
                 for (key in row) {
                     if (place == null) KeyCap(key, enabled, key.held(keys) == true, key.held(keys), null, Modifier.weight(1f)) { key.press(keys, context) }
                     else KeyCap(key, true, key in bar, key in bar, null, Modifier.weight(1f)) { onKey(key) }
                 }
-                repeat(columns - row.size) { Spacer(Modifier.weight(1f)) }
+                val left = columns - row.size
+                if (place == null && beside && row === rows.last()) Box(Modifier.weight(left + (left - 1) * 0.08f), Alignment.CenterEnd) { button(Modifier) }
+                else repeat(left) { Spacer(Modifier.weight(1f)) }
             }
-            TextButton({ onChoosing(place == null) }, Modifier.align(Alignment.End)) { Text(if (place == null) "Choose keys for the bar" else "Done") }
+            if (place == null && !beside) button(Modifier.align(Alignment.End))
         }
     }
 }
