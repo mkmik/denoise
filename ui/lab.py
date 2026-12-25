@@ -62,7 +62,7 @@ def walk(name, tab, new):
     tap("^Interact$"); expect(name, None); time.sleep(3); shot(f"{name}-phone")
     def keyboard(want):
         now = ime(); print("    keyboard", now)
-        if now != want: bad.append(f"{name}: the keyboard is {now}"); shot("bad")
+        if now != want: bad.append(f"{name}: the keyboard is {now}"); shot("bad"); tap("^Keyboard$"); time.sleep(3)
     tap("^Keyboard$"); time.sleep(3); keyboard(True); print("    ", size(name))
     l = Log(name); home(); time.sleep(8); back_(); keyboard(True); judge("another app, with the keyboard", l, same); shot(f"{name}-keyboard")
     l = Log(name); home(); time.sleep(3); mac.type("echo used\r"); time.sleep(3); back_(); time.sleep(3); judge("used on the Mac meanwhile, with the keyboard", l, lambda s: len(s) == 3 and s[1] == (45, 160) and s[2] == s[0]); there(NOTE, False); shot(f"{name}-after-mac")
@@ -76,6 +76,7 @@ def walk(name, tab, new):
     l = Log(name); home(); time.sleep(6); back_(); keyboard(True); print("    message, and back", l.end(), bool(find("Write a message"))); shot(f"{name}-message-back")
     sh("input keyevent KEYCODE_BACK"); time.sleep(1); sh("input keyevent KEYCODE_BACK"); time.sleep(2); print("    ", size(name), texts()[:3])
     l = Log(name); tap("^Interact$"); time.sleep(4); judge("back to Watch", l, to_mac); mac.close()
+print("    config", sh("am get-config | head -1").strip())
 tap("^denoise on my phone$"); time.sleep(4)
 walk("sh", 2, False)
 walk("agent", 1, True)

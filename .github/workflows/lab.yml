@@ -67,6 +67,7 @@ jobs:
           echo no | "$B/avdmanager" create avd -n phone -k "$I" -d pixel_7
           export ANDROID_AVD_HOME="$(dirname "$(find ~ -name phone.ini -path '*avd*' 2>/dev/null | head -1)")"; echo "avd in $ANDROID_AVD_HOME"
           echo disk.dataPartition.size=4G >> "$ANDROID_AVD_HOME/phone.avd/config.ini"
+          sed -i '/^hw.keyboard *=/d' "$ANDROID_AVD_HOME/phone.avd/config.ini"; echo hw.keyboard=no >> "$ANDROID_AVD_HOME/phone.avd/config.ini"
           nohup "$ANDROID_HOME/emulator/emulator" -avd phone -no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim -memory 4096 -cores 4 > "$RUNNER_TEMP/emulator.log" 2>&1 &
           for i in $(seq 100); do
             [ "$(timeout 10 adb shell getprop sys.boot_completed 2>/dev/null | tr -d '\r')" = 1 ] && break
