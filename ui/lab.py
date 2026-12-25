@@ -23,8 +23,10 @@ def start(): sh("am start -n pub.mkm.denoise/.MainActivity"); time.sleep(5); che
 def pin():
     if find("Unlock the SSH key"): sh(f"input text {PIN}"); sh("input keyevent KEYCODE_ENTER"); time.sleep(3); return True
 
-step("icon"); unlock(); sh("input keyevent KEYCODE_HOME"); time.sleep(2)
+step("icon"); print(adb("uninstall", "pub.mkm.denoise")); print(adb("install", "app.apk", timeout=200)); unlock(); sh("input keyevent KEYCODE_HOME"); time.sleep(2)
 W, H = map(int, re.findall(r"(\d+)x(\d+)", sh("wm size"))[-1])
-sh(f"input swipe {W//2} {int(H*.8)} {W//2} {int(H*.2)} 300"); time.sleep(3); shot("apps")
-sh("am force-stop pub.mkm.denoise; am start -n pub.mkm.denoise/.MainActivity & sleep 0.6"); shot("splash"); time.sleep(4); check(); shot("started")
+sh(f"input swipe {W//2} {int(H*.8)} {W//2} {int(H*.2)} 300"); time.sleep(3)
+if not find("^denoise$"): sh("input keyevent KEYCODE_ALL_APPS"); time.sleep(3)
+print("   ", [t for t in texts()][:20]); shot("apps")
+sh("am force-stop pub.mkm.denoise; am start -n pub.mkm.denoise/.MainActivity & sleep 0.6"); shot("splash"); time.sleep(4); check(); shot("started"); print("   ", sh("dumpsys package pub.mkm.denoise | grep versionName").strip())
 print("ALL STEPS DONE")
