@@ -13,32 +13,45 @@ def write(text, enter=True):
 def step(name):
     print(f"--- {name}", flush=True)
 
+def there(what, yes=True):
+    if bool(find(what)) != yes: shot("wrong"); print("on screen:", texts()); raise SystemExit(f"{what!r} should {'' if yes else 'not '}be there")
+def tabs():
+    r = [(n["content-desc"], n["bounds"], n["selected"]) for n in nodes() if n.get("content-desc", "").startswith("Tab ")]
+    print("   tabs:", r); return r
+def ime(): return "mInputShown=true" in sh("dumpsys input_method | grep mInputShown")
+
 W, H = map(int, re.findall(r"(\d+)x(\d+)", sh("wm size"))[-1])
-def touch(x, y): sh(f"input tap {int(W*x)} {int(H*y)}"); time.sleep(1); check()
+print("density", sh("wm density"))
 
 connect("runner@10.0.2.2:2222", authorize)
 
-def bar():
-    """The keys in the bar, from left to right."""
-    all_ = nodes(); y = middle(find("^Interact$", all_))[1]
-    row = [n for n in all_ if n.get("content-desc") and abs(middle(n)[1] - y) < 25]
-    return [n["content-desc"] for n in sorted(row, key=lambda n: middle(n)[0])]
-def tap_bar(i):
-    all_ = nodes(); y = middle(find("^Interact$", all_))[1]
-    row = sorted([n for n in all_ if n.get("content-desc") and abs(middle(n)[1] - y) < 25], key=lambda n: middle(n)[0])
-    x, y = middle(row[i + 1]); sh(f"input tap {x} {y}"); time.sleep(1.5); check()
-def upper(what):
-    """Taps the topmost one: in the panel, not in the bar."""
-    n = min((n for n in nodes() if re.search(what, n.get("content-desc", ""))), key=lambda n: middle(n)[1])
-    x, y = middle(n); sh(f"input tap {x} {y}"); time.sleep(1.5); check()
-
-step("panel"); tap("^Home$"); time.sleep(3); tap("^Interact$"); time.sleep(3); tap("^Keyboard$"); time.sleep(2); write("ls -la /")
-tap("^More keys$"); time.sleep(1); shot("panel"); tap("^Choose keys"); shot("choosing"); upper("^Enter$"); upper("^Shift Tab$"); shot("chose"); print("   bar:", bar())
-tap("^Done$"); shot("done"); write("echo two", enter=False); tap_bar(0); shot("enter-from-bar")
-step("big letters"); sh("settings put system font_scale 1.5"); time.sleep(5); check(); print("   bar:", bar())
-if not find("Choose keys"): tap("^More keys$")
-time.sleep(1); shot("big-panel"); tap("^Choose keys"); shot("big-choosing"); tap("^Done$"); sh("settings put system font_scale 1.0"); time.sleep(4); check()
-step("sideways"); sh("settings put system accelerometer_rotation 0; settings put system user_rotation 1"); time.sleep(4); check()
-if not find("Choose keys"): tap("^More keys$")
-time.sleep(1); shot("sideways"); tap("^Choose keys"); time.sleep(1); shot("sideways-choosing"); sh("settings put system user_rotation 0"); time.sleep(4); check(); print("   bar:", bar())
+step("theme"); tap("^Menu$"); tap("Settings"); tap("^Acme$"); tap("^Back$"); shot("spaces")
+step("two tabs"); tap("^Home$"); time.sleep(4); shot("two"); tabs()
+tap("^Interact$"); time.sleep(3); tap("^Keyboard$"); time.sleep(2); write("tty; stty size"); shot("typed"); print("   keyboard:", ime())
+tap("^Home$"); time.sleep(1); shot("name-with-keyboard"); there("^Rename Space$"); print("   keyboard:", ime())
+sh("input keyevent KEYCODE_BACK"); time.sleep(2); print("   keyboard after Back:", ime()); shot("after-back")
+if find("^Rename Space$"): sh("input keyevent KEYCODE_BACK"); time.sleep(1)
+there("^Rename Space$", False); there("^Tab 1, ")
+if not ime(): tap("^Keyboard$"); time.sleep(2)
+write("stty size"); shot("same-size")
+tap("^Home$"); sh(f"input tap {W//2} {int(H*.5)}"); time.sleep(1.5); check(); there("^Rename Space$", False); print("   keyboard after a tap beside it:", ime())
+tap("^Tab 2, "); time.sleep(3); tabs(); shot("second")
+step("rename from the panel"); tap("^Home$"); tap("^Rename Space$"); time.sleep(1); shot("rename"); sh("input keyevent KEYCODE_MOVE_END"); write(" two", enter=False); tap("^Rename$"); time.sleep(2); shot("renamed"); there("^Home two$")
+if find("^Rename Space$"): sh("input keyevent KEYCODE_BACK"); time.sleep(1)
+step("no crash with the keyboard open"); there("^Tab 1, "); tap("^Tab 1, "); time.sleep(3); tap("^Back$"); time.sleep(2)
+step("five kinds"); tap("^denoise on my phone$"); time.sleep(4); shot("five"); tabs()
+for i in (2, 3, 4, 5): tap(f"^Tab {i}, "); time.sleep(3); shot(f"five-{i}")
+tap("^denoise on my phone$"); shot("five-named")
+tap("Pull requests"); time.sleep(3); there("^Rename Space$", False); tap("^denoise on my phone$"); shot("over-a-page"); tap("^htop$"); time.sleep(3); tabs(); shot("picked-3")
+step("the font panel"); tap("^Interact$"); time.sleep(2); tap("^Back$"); tap("^Menu$"); tap("Settings"); tap("^Font$"); time.sleep(4); shot("font"); tap("^Done$"); time.sleep(2)
+step("big letters"); sh("settings put system font_scale 1.5"); time.sleep(6); check(); shot("big"); tabs()
+n = find("^denoise on my phone$"); 
+if n: tap("^denoise on my phone$"); shot("big-named"); sh("input keyevent KEYCODE_BACK")
+sh("settings put system font_scale 1.0"); time.sleep(5); check()
+step("sideways"); sh("settings put system accelerometer_rotation 0; settings put system user_rotation 1"); time.sleep(5); check(); shot("sideways"); tap("^denoise on my phone$"); shot("sideways-named"); sh("input keyevent KEYCODE_BACK"); sh("settings put system user_rotation 0"); time.sleep(4); check()
+step("nine tabs"); tap("^Back$"); time.sleep(2); tap("^A Space with"); time.sleep(4); shot("nine"); tabs()
+tap("^A Space with"); shot("nine-named"); tap("^shell 9$|^My own title$"); time.sleep(3); shot("nine-5"); tabs()
+for _ in range(3): sh(f"input swipe {int(W*.9)} {int(H*.4)} {int(W*.1)} {int(H*.4)} 150"); time.sleep(2)
+check(); shot("nine-swiped"); tabs()
+step("dark"); tap("^Back$"); tap("^Menu$"); tap("Settings"); tap("^Dark$"); tap("^Back$"); tap("^denoise on my phone$"); time.sleep(4); shot("dark"); tap("^denoise on my phone$"); shot("dark-named")
 print("ALL STEPS DONE")

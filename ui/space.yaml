@@ -1,24 +1,164 @@
 apiVersion: den.mkm.pub/v1alpha1
 kind: Space
 metadata: {name: home}
-spec: {title: Home}
+spec: {title: Home, order: 1}
 ---
 apiVersion: den.mkm.pub/v1alpha1
 kind: Den
 metadata: {name: shell}
-spec: {command: ["/bin/bash", "--norc"], size: {cols: 160, rows: 45}}
----
-apiVersion: den.mkm.pub/v1alpha1
-kind: Den
-metadata: {name: shell-2}
-spec: {command: ["/bin/bash", "--norc"], size: {cols: 160, rows: 45}}
+spec: {"command": ["/bin/bash", "-c", "printf '\\033]0;%s\\007' 'exedev@denbox: ~'; exec /bin/bash --norc"], "size": {"cols": 160, "rows": 45}}
 ---
 apiVersion: den.mkm.pub/v1alpha1
 kind: Surface
 metadata: {name: shell}
-spec: {space: home, order: 1, title: Shell, kind: terminal, terminal: {den: shell}}
+spec: {"space": "home", "order": 1, "kind": "terminal", "terminal": {"den": "shell"}}
+---
+apiVersion: den.mkm.pub/v1alpha1
+kind: Den
+metadata: {name: shell-2}
+spec: {"command": ["/bin/bash", "-c", "printf '\\033]0;%s\\007' 'exedev@denbox: ~'; exec /bin/bash --norc"], "size": {"cols": 160, "rows": 45}}
 ---
 apiVersion: den.mkm.pub/v1alpha1
 kind: Surface
 metadata: {name: shell-2}
-spec: {space: home, order: 2, title: Shell 2, kind: terminal, terminal: {den: shell-2}}
+spec: {"space": "home", "order": 2, "kind": "terminal", "terminal": {"den": "shell-2"}}
+---
+apiVersion: den.mkm.pub/v1alpha1
+kind: Space
+metadata: {name: five}
+spec: {title: denoise on my phone, order: 2}
+---
+apiVersion: den.mkm.pub/v1alpha1
+kind: Den
+metadata: {name: agent}
+spec: {"command": ["/bin/bash", "-c", "printf '\\033]0;%s\\007' '✳ a compact header'; printf '\\033]7501;state=blocked:app=t:msg=SGk=\\033\\\\'; exec /bin/bash --norc"], "size": {"cols": 160, "rows": 45}}
+---
+apiVersion: den.mkm.pub/v1alpha1
+kind: Surface
+metadata: {name: agent}
+spec: {"space": "five", "order": 1, "kind": "terminal", "terminal": {"den": "agent"}}
+---
+apiVersion: den.mkm.pub/v1alpha1
+kind: Den
+metadata: {name: sh}
+spec: {"command": ["/bin/bash", "-c", "printf '\\033]0;%s\\007' 'exedev@denbox: ~'; exec /bin/bash --norc"], "size": {"cols": 160, "rows": 45}}
+---
+apiVersion: den.mkm.pub/v1alpha1
+kind: Surface
+metadata: {name: sh}
+spec: {"space": "five", "order": 2, "kind": "terminal", "terminal": {"den": "sh"}}
+---
+apiVersion: den.mkm.pub/v1alpha1
+kind: Den
+metadata: {name: top}
+spec: {"command": ["/bin/bash", "-c", "printf '\\033]0;%s\\007' 'htop'; exec /bin/bash --norc"], "size": {"cols": 160, "rows": 45}}
+---
+apiVersion: den.mkm.pub/v1alpha1
+kind: Surface
+metadata: {name: top}
+spec: {"space": "five", "order": 3, "kind": "terminal", "terminal": {"den": "top"}}
+---
+apiVersion: den.mkm.pub/v1alpha1
+kind: Surface
+metadata: {name: web}
+spec: {"space": "five", "order": 4, "kind": "web", "title": "Pull requests", "web": {"html": "<h1>A page</h1><p>With some text.</p>"}}
+---
+apiVersion: den.mkm.pub/v1alpha1
+kind: Surface
+metadata: {name: ext}
+spec: {"space": "five", "order": 5, "kind": "ui", "ui": {"extension": "builds"}}
+---
+apiVersion: den.mkm.pub/v1alpha1
+kind: Space
+metadata: {name: many}
+spec: {title: A Space with a name that is far too long for one line of a phone, order: 3}
+---
+apiVersion: den.mkm.pub/v1alpha1
+kind: Den
+metadata: {name: m1}
+spec: {"command": ["/bin/bash", "-c", "printf '\\033]0;%s\\007' 'shell 1'; exec /bin/bash --norc"], "size": {"cols": 160, "rows": 45}}
+---
+apiVersion: den.mkm.pub/v1alpha1
+kind: Surface
+metadata: {name: m1}
+spec: {"space": "many", "order": 1, "kind": "terminal", "terminal": {"den": "m1"}}
+---
+apiVersion: den.mkm.pub/v1alpha1
+kind: Den
+metadata: {name: m2}
+spec: {"command": ["/bin/bash", "-c", "printf '\\033]0;%s\\007' 'shell 2'; exec /bin/bash --norc"], "size": {"cols": 160, "rows": 45}}
+---
+apiVersion: den.mkm.pub/v1alpha1
+kind: Surface
+metadata: {name: m2}
+spec: {"space": "many", "order": 2, "kind": "terminal", "terminal": {"den": "m2"}}
+---
+apiVersion: den.mkm.pub/v1alpha1
+kind: Den
+metadata: {name: m3}
+spec: {"command": ["/bin/bash", "-c", "printf '\\033]0;%s\\007' 'shell 3'; printf '\\033]7501;state=working:app=t:msg=SGk=\\033\\\\'; exec /bin/bash --norc"], "size": {"cols": 160, "rows": 45}}
+---
+apiVersion: den.mkm.pub/v1alpha1
+kind: Surface
+metadata: {name: m3}
+spec: {"space": "many", "order": 3, "kind": "terminal", "terminal": {"den": "m3"}}
+---
+apiVersion: den.mkm.pub/v1alpha1
+kind: Den
+metadata: {name: m4}
+spec: {"command": ["/bin/bash", "-c", "printf '\\033]0;%s\\007' 'shell 4'; exec /bin/bash --norc"], "size": {"cols": 160, "rows": 45}}
+---
+apiVersion: den.mkm.pub/v1alpha1
+kind: Surface
+metadata: {name: m4}
+spec: {"space": "many", "order": 4, "kind": "terminal", "terminal": {"den": "m4"}}
+---
+apiVersion: den.mkm.pub/v1alpha1
+kind: Den
+metadata: {name: m5}
+spec: {"command": ["/bin/bash", "-c", "printf '\\033]0;%s\\007' 'shell 5'; exec /bin/bash --norc"], "size": {"cols": 160, "rows": 45}}
+---
+apiVersion: den.mkm.pub/v1alpha1
+kind: Surface
+metadata: {name: m5}
+spec: {"space": "many", "order": 5, "kind": "terminal", "terminal": {"den": "m5"}, "title": "My own title"}
+---
+apiVersion: den.mkm.pub/v1alpha1
+kind: Den
+metadata: {name: m6}
+spec: {"command": ["/bin/bash", "-c", "printf '\\033]0;%s\\007' 'shell 6'; exec /bin/bash --norc"], "size": {"cols": 160, "rows": 45}}
+---
+apiVersion: den.mkm.pub/v1alpha1
+kind: Surface
+metadata: {name: m6}
+spec: {"space": "many", "order": 6, "kind": "terminal", "terminal": {"den": "m6"}}
+---
+apiVersion: den.mkm.pub/v1alpha1
+kind: Den
+metadata: {name: m7}
+spec: {"command": ["/bin/bash", "-c", "printf '\\033]0;%s\\007' 'shell 7'; exec /bin/bash --norc"], "size": {"cols": 160, "rows": 45}}
+---
+apiVersion: den.mkm.pub/v1alpha1
+kind: Surface
+metadata: {name: m7}
+spec: {"space": "many", "order": 7, "kind": "terminal", "terminal": {"den": "m7"}}
+---
+apiVersion: den.mkm.pub/v1alpha1
+kind: Den
+metadata: {name: m8}
+spec: {"command": ["/bin/bash", "-c", "printf '\\033]0;%s\\007' 'shell 8'; printf '\\033]7501;state=done:app=t:msg=SGk=\\033\\\\'; exec /bin/bash --norc"], "size": {"cols": 160, "rows": 45}}
+---
+apiVersion: den.mkm.pub/v1alpha1
+kind: Surface
+metadata: {name: m8}
+spec: {"space": "many", "order": 8, "kind": "terminal", "terminal": {"den": "m8"}}
+---
+apiVersion: den.mkm.pub/v1alpha1
+kind: Den
+metadata: {name: m9}
+spec: {"command": ["/bin/bash", "-c", "printf '\\033]0;%s\\007' 'shell 9'; exec /bin/bash --norc"], "size": {"cols": 160, "rows": 45}}
+---
+apiVersion: den.mkm.pub/v1alpha1
+kind: Surface
+metadata: {name: m9}
+spec: {"space": "many", "order": 9, "kind": "terminal", "terminal": {"den": "m9"}}
