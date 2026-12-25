@@ -9,10 +9,12 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Switch
@@ -21,26 +23,26 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
-import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 
-/** The app's settings. A choice counts at once, so there is nothing to save. */
+/** The app's settings. A choice counts at once, so there is nothing to save. [edit] and [openKey] take null for a new one. */
 @Composable
-fun SettingsScreen(model: Model, all: List<Seen>, edit: (Connection?) -> Unit, chooseText: () -> Unit, back: () -> Unit) {
+fun SettingsScreen(model: Model, all: List<Seen>, edit: (Connection?) -> Unit, openKey: (PhoneKey?) -> Unit, chooseText: () -> Unit, back: () -> Unit) {
     BackHandler(onBack = back)
     Column(Modifier.fillMaxSize()) {
-        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-            TextButton(back, Modifier.semantics { contentDescription = "Back" }) { Text("‹", style = MaterialTheme.typography.titleLarge) }
-            Text("Settings", Modifier.semantics { heading() }, style = MaterialTheme.typography.titleLarge)
-        }
+        Title("Settings", back)
         Column(Modifier.verticalScroll(rememberScrollState())) {
             Header("Connections")
             for (one in all) ConnectionRow(one, { model.save(one.connection.saved.copy(on = it)) }) { edit(one.connection) }
             TextButton({ edit(null) }, Modifier.padding(horizontal = 4.dp)) { Text("Add a connection…") }
+            Header("SSH keys")
+            for (key in model.sshKeys) KeyRow(key, all.filter { it.connection.saved.key == key.id }) { openKey(key) }
+            TextButton({ openKey(null) }, Modifier.padding(horizontal = 4.dp)) { Text("Make a key…") }
             Header("Terminals")
             for ((name, now) in listOf("Font" to model.face.label, "Text size" to sizeText(model.font))) Row(
                 Modifier.fillMaxWidth().clickable(onClickLabel = "Change", onClick = chooseText).heightIn(min = 48.dp).padding(horizontal = 16.dp),
@@ -61,6 +63,20 @@ fun SettingsScreen(model: Model, all: List<Seen>, edit: (Connection?) -> Unit, c
                 }
             }
         }
+    }
+}
+
+@Composable
+private fun KeyRow(key: PhoneKey, users: List<Seen>, open: () -> Unit) = Row(
+    Modifier.fillMaxWidth().clickable(onClickLabel = "Open", onClick = open).heightIn(min = 56.dp).padding(horizontal = 16.dp, vertical = 4.dp),
+    Arrangement.spacedBy(14.dp), Alignment.CenterVertically,
+) {
+    Icon(painterResource(R.drawable.key), null, Modifier.size(22.dp), MaterialTheme.colorScheme.onSurfaceVariant)
+    Column(Modifier.weight(1f)) {
+        Text(key.name, style = MaterialTheme.typography.bodyLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        for (text in listOf(words(key), if (users.isEmpty()) "Not used" else "Used for ${users.joinToString(" and ") { it.connection.label }}")) Text(
+            text, color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodySmall, maxLines = 1, overflow = TextOverflow.Ellipsis,
+        )
     }
 }
 

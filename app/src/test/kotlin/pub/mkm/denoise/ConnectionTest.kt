@@ -3,8 +3,15 @@ package pub.mkm.denoise
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Test
+import java.time.ZoneId
+import java.time.ZonedDateTime
+import java.util.Locale
 
 class ConnectionTest {
+    init {
+        Locale.setDefault(Locale.ENGLISH)
+    }
+
     /** Before denoise knew several connections, it only had an address. */
     @Test
     fun takesOverTheOldAddress() {
@@ -19,8 +26,33 @@ class ConnectionTest {
     fun remembers() {
         val list = listOf(Saved("1", "", "mkm@mac", on = true), Saved("7", "The \"big\" one", "root@10.0.0.1:2222", on = false))
         assertEquals(list, Saved.read(Saved.write(list), null))
+        val other = list.map { it.copy(key = "denoise 2") }
+        assertEquals(other, Saved.read(Saved.write(other), null))
+        // From before there could be several keys.
+        assertEquals(listOf(Saved("1", "", "mkm@mac", on = true, key = KeyNote.FIRST)), Saved.read("""[{"id":"1","name":"","address":"mkm@mac","on":true}]""", null))
         assertEquals("8", Saved.newId(list))
         assertEquals("1", Saved.newId(emptyList()))
+    }
+
+    @Test
+    fun remembersKeys() {
+        val list = listOf(KeyNote(KeyNote.FIRST, "denoise", 7, 0), KeyNote("denoise 2", "Pixel 9"), KeyNote("denoise 7", "\"x\"", used = 8))
+        assertEquals(list, KeyNote.read(KeyNote.write(list)))
+        assertEquals("nobody wrote down when it was used", listOf(KeyNote(KeyNote.FIRST, "denoise", KeyNote.UNKNOWN, KeyNote.UNKNOWN)), KeyNote.read(null))
+        assertEquals("denoise 8", KeyNote.newId(list))
+        assertEquals("denoise 2", KeyNote.newId(list.take(1)))
+        assertEquals("denoise 1", KeyNote.newId(emptyList()))
+        assertEquals("my  key", KeyNote.clean(" my\n\tkey\u0000"))
+    }
+
+    @Test
+    fun saysWhen() {
+        val now = ZonedDateTime.of(2026, 12, 25, 0, 30, 0, 0, ZoneId.of("Europe/Rome"))
+        fun ago(minutes: Long) = whenText(now.minusMinutes(minutes).toInstant().toEpochMilli(), now)
+        assertEquals("Today, 00:05", ago(25))
+        assertEquals("24 December 2026", ago(35))
+        assertEquals("Not yet", whenText(null, now))
+        assertEquals("Not known", whenText(KeyNote.UNKNOWN, now))
     }
 
     @Test

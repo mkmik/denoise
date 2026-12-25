@@ -1,8 +1,6 @@
 package pub.mkm.denoise
 
 import android.Manifest
-import android.content.ClipData
-import android.content.ClipboardManager
 import android.content.pm.PackageManager
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.layout.Arrangement
@@ -10,16 +8,21 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -28,10 +31,12 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import org.connectbot.sshlib.KeyFingerprint
 
@@ -45,10 +50,13 @@ fun words(link: Link) = when (link) {
 
 /**
  * Adds a connection, or changes [one]. [back] is null when there is nothing to go back to: denoise
- * can't do anything without a connection. [added] is called with a new one.
+ * can't do anything without a connection. [added] is called with a new one, and [openKey] with a
+ * key that the machine has to get to know first.
  */
 @Composable
-fun ConnectionScreen(model: Model, one: Seen?, all: List<Seen>, askLocal: () -> Unit, settings: () -> Unit, added: (Connection) -> Unit, back: (() -> Unit)?) {
+fun ConnectionScreen(
+    model: Model, one: Seen?, all: List<Seen>, askLocal: () -> Unit, settings: () -> Unit, openKey: (PhoneKey) -> Unit, added: (Connection) -> Unit, back: (() -> Unit)?,
+) {
     val context = LocalContext.current
     val saved = one?.connection?.saved
     var address by rememberSaveable { mutableStateOf(saved?.address.orEmpty()) }
@@ -59,7 +67,12 @@ fun ConnectionScreen(model: Model, one: Seen?, all: List<Seen>, askLocal: () -> 
 
     val parsed = Address.parse(address.trim())
     val twin = all.find { it.connection.id != saved?.id && parsed != null && Address.parse(it.connection.saved.address) == parsed }
-    val key = model.key
+    // A new one gets the key that the first connection has, unless the user wants another.
+    var chosen by rememberSaveable { mutableStateOf(all.firstOrNull()?.connection?.saved?.key ?: KeyNote.FIRST) }
+    val key = if (saved != null) model.sshKey(saved.key) else model.sshKey(chosen) ?: model.sshKeys.firstOrNull()
+    if (one != null) LaunchedEffect(one.link is Link.On, one.connection.saved.key, model.sshKeys.size) {
+        if (one.connection.saved.on) for (other in model.sshKeys) if (other.id != one.connection.saved.key) one.connection.ask(other)
+    }
 
     Column(Modifier.fillMaxSize()) {
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
@@ -78,7 +91,7 @@ fun ConnectionScreen(model: Model, one: Seen?, all: List<Seen>, askLocal: () -> 
                 address.isNotBlank() && parsed == null -> Text("Write the address as user@host.")
             }
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                val new = Saved(saved?.id ?: Saved.newId(all.map { it.connection.saved }), name.trim(), address.trim(), saved?.on ?: true)
+                val new = Saved(saved?.id ?: Saved.newId(all.map { it.connection.saved }), name.trim(), address.trim(), saved?.on ?: true, saved?.key ?: key?.id ?: KeyNote.FIRST)
                 Button({
                     val connection = model.save(new)
                     if (saved == null) added(connection)
@@ -95,12 +108,21 @@ fun ConnectionScreen(model: Model, one: Seen?, all: List<Seen>, askLocal: () -> 
                 Text("If it is on this Wi-Fi network and you don't use Tailscale, Android wants your permission first.")
                 Button(askLocal) { Text("Allow the local network") }
             }
-            if (key != null) {
-                Text("It needs this line in ~/.ssh/authorized_keys. All connections use the same one.")
+            if (model.sshKeys.size > 1) Column(Modifier.selectableGroup()) {
+                Text("SSH key", Modifier.semantics { heading() }, MaterialTheme.colorScheme.primary, style = MaterialTheme.typography.titleSmall)
+                for (other in model.sshKeys) KeyChoice(other, other.id == key?.id, one) {
+                    when {
+                        one == null -> chosen = other.id
+                        other.id == key?.id -> {}
+                        one.connection.access[other.id] == Access.YES -> one.connection.take(other)
+                        else -> openKey(other)
+                    }
+                }
+            }
+            if (key != null && one?.link !is Link.On) {
+                Text("It needs this line in ~/.ssh/authorized_keys:")
                 Text(key.line, fontFamily = FontFamily.Monospace, style = MaterialTheme.typography.bodySmall)
-                TextButton({
-                    context.getSystemService(ClipboardManager::class.java).setPrimaryClip(ClipData.newPlainText("SSH key", key.line))
-                }) { Text("Copy key") }
+                TextButton({ copyLine(context, model, key) }) { Text("Copy key") }
             }
             if (one != null) TextButton({ removing = true }) { Text("Remove this connection…", color = MaterialTheme.colorScheme.error) }
         }
@@ -138,6 +160,21 @@ fun ConnectionScreen(model: Model, one: Seen?, all: List<Seen>, askLocal: () -> 
             }
         },
     )
+}
+
+/** A [key] that a connection can use. [one] is that connection, or null for a new one. */
+@Composable
+private fun KeyChoice(key: PhoneKey, on: Boolean, one: Seen?, choose: () -> Unit) = Row(
+    Modifier.fillMaxWidth().selectable(on, role = Role.RadioButton, onClick = choose).heightIn(min = 56.dp), Arrangement.spacedBy(12.dp), Alignment.CenterVertically,
+) {
+    RadioButton(on, null)
+    Column(Modifier.weight(1f)) {
+        Text(key.name, style = MaterialTheme.typography.bodyLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        val unknown = !on && one?.connection?.access?.get(key.id) in listOf(Access.NO, Access.ELSEWHERE)
+        Text(
+            words(key) + if (unknown) ". Not known here yet" else "", color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodySmall,
+        )
+    }
 }
 
 /** Asks whether a machine that denoise sees for the first time is the right one. */
