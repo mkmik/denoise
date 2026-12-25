@@ -15,6 +15,7 @@ import androidx.compose.material3.PrimaryScrollableTabRow
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -23,6 +24,7 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
@@ -47,6 +49,8 @@ fun SpaceScreen(
     var renaming by remember { mutableStateOf<Obj?>(null) }
     val pager = rememberPagerState { tabs.size }
     BackHandler(onBack = back)
+    val window = LocalView.current
+    DisposableEffect(window) { onDispose { window.closeKeyboard() } }
     asking?.let { kind ->
         Ask(kind.title, kind.label, optional = kind == New.TERMINAL, onClose = { asking = null }) { text ->
             connection.act { on ->

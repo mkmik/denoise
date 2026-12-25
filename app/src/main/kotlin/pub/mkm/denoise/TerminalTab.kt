@@ -158,9 +158,7 @@ fun TerminalTab(model: Model, connection: Connection, on: Link.On?, world: World
     val keys = remember(screen) { Keys(screen::send) { screen.vt } }
     val messageFocus = remember { FocusRequester() }
     val keyboard = LocalSoftwareKeyboardController.current
-    // Compose's own way only closes the keyboard of its own text fields.
     val window = LocalView.current
-    val closeKeyboard: () -> Unit = { window.windowInsetsController?.hide(android.view.WindowInsets.Type.ime()) }
     val ime = WindowInsets.ime
     val keyboardOpen by remember(ime, density) { derivedStateOf { ime.getBottom(density) > 0 } }
     /** What to open the keyboard for, as soon as that is on screen. */
@@ -178,7 +176,7 @@ fun TerminalTab(model: Model, connection: Connection, on: Link.On?, world: World
     // An open keyboard comes along from another tab, but not to a terminal that is only being watched.
     LaunchedEffect(active) {
         if (active && keyboardOpen) {
-            if (interactive) wake = if (composing) Into.MESSAGE else Into.TERMINAL else closeKeyboard()
+            if (interactive) wake = if (composing) Into.MESSAGE else Into.TERMINAL else window.closeKeyboard()
         }
     }
     var messageHeight by remember { mutableIntStateOf(0) }
@@ -220,7 +218,7 @@ fun TerminalTab(model: Model, connection: Connection, on: Link.On?, world: World
             keys, interactive, screen.attached, composing, keyboardOpen,
             onMode = {
                 if (!it) {
-                    closeKeyboard()
+                    window.closeKeyboard()
                     keys.view?.clearFocus()
                     composing = false
                 }
@@ -236,9 +234,14 @@ fun TerminalTab(model: Model, connection: Connection, on: Link.On?, world: World
                     wake = Into.MESSAGE
                 }
             },
-            onKeyboard = { if (keyboardOpen) closeKeyboard() else wake = if (composing) Into.MESSAGE else Into.TERMINAL },
+            onKeyboard = { if (keyboardOpen) window.closeKeyboard() else wake = if (composing) Into.MESSAGE else Into.TERMINAL },
         )
     }
+}
+
+/** Closes the keyboard, whatever it types into. Compose's own way only does it for Compose's text fields. */
+fun View.closeKeyboard() {
+    windowInsetsController?.hide(android.view.WindowInsets.Type.ime())
 }
 
 /** What the keyboard types into. */
