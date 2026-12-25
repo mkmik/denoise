@@ -52,7 +52,12 @@ fun SpaceScreen(
             connection.act { on ->
                 val now = connection.world.value
                 when (kind) {
-                    New.TERMINAL -> openTab(on.dennet.newTerminal(now, space, text, on.home))
+                    New.TERMINAL -> {
+                        val id = on.dennet.newTerminal(now, space, text, on.home)
+                        // It is for the phone, so there is no other size to keep.
+                        model.interact(connection.id, id, true)
+                        openTab(id)
+                    }
                     New.WEB -> openTab(on.dennet.newWeb(now, space, if ("://" in text) text else "https://$text"))
                     New.SPACE -> open(on.dennet.newSpace(now, space, text), null)
                 }

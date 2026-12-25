@@ -8,8 +8,9 @@ It talks to the same [dennet](https://github.com/mkmik/dennet) and
 on your machine.
 
 - The first screen has your Spaces, with what needs you at the top.
-- Terminals open for reading and keep their size on the Mac. "Type here" makes
-  them fit the phone. Hold a finger on one to select and copy its text.
+- Watch a terminal at the size it has on the Mac, or interact with it at the
+  phone's size. A switch under it shows which, and each terminal remembers.
+- Hold a finger on a terminal to select and copy its text.
 - It also shows web tabs and Extension panels, and makes and
   renames tabs and Spaces.
 - It connects to several machines at the same time, each with its own part of

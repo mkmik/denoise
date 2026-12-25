@@ -50,9 +50,16 @@ Coding agents run for a long time in dense. They stop when they need an answer, 
 
 **A Space.** Tapping one shows its tabs. Swiping moves between them. The menu makes a new terminal, a new web tab, or a Space inside this one. It also renames the Space and the tab on screen. A tab without a title shows the one its program sets. What dense shows in boxes beside the tree, such as dowt's panel, comes after the tabs.
 
-**A terminal.** It opens for reading: pinch to zoom, drag to move and to scroll back. "Type here" makes it fit the phone. What you type goes straight into it. Under it is a bar, as in Moshi, with the keys a phone lacks: Ctrl, Esc, Tab, arrows, and more when you scroll it. Two buttons stay at its right end. One opens and closes the keyboard. Nothing else opens it, so that you can tap what a program shows. The other opens a box where you write or dictate a longer message before sending it, because typing directly into a terminal works badly with autocorrect. The bar always has the same height, and the box starts with one line and grows over the terminal, so neither changes the terminal's size. The part with the cursor moves up to stay in view. While typing, pinching changes the text size. Tapping a link offers to open it. Programs that use the mouse get the rest, while the terminal fits the phone: a tap is a click, a tap with two fingers is a click with the right button, and holding a finger still before moving it is a drag. Moving it at once turns the wheel, or scrolls back. Holding a finger on a terminal and lifting it shows its text in a box, where you select and copy it as in other apps. The box has what is on the screen, so scroll there first.
+**A terminal.** Under it is a bar. At its left end a switch shows which of two modes the terminal is in, and changes it:
 
-**Text.** Settings shows the font of the terminals and the size of the letters. Tapping one closes the settings and goes to the terminal that was used last, fitted to the phone, with a slider and the fonts over the top of the screen. The terminal changes while the slider moves. A box next to it takes any size, such as 11.25. When there is no terminal to go to, the slider comes with a few lines of its own. The fonts are Android's own, Inconsolata, which comes with denoise, and one from a file on the phone. Android has no fonts that you install for all apps. What a font lacks comes from Android's.
+- **Watch** (an eye). The terminal keeps the size it has on the Mac, because not every program can cope with another one. Pinch to zoom, drag to move and to scroll back. Nothing you do reaches the program. The bar says so, and so does a tap on the terminal.
+- **Interact** (a mouse's arrow). The terminal fits the phone. What you type goes straight into it, and so do taps.
+
+Each terminal keeps its mode, also when denoise is closed. A terminal starts in Watch, except when you make it on the phone. Nothing else changes the mode: not the back gesture, not the keyboard.
+
+While you interact, the rest of the bar has, as in Moshi, the keys a phone lacks: Ctrl, Esc, Tab, arrows, and more when you scroll it. Two buttons stay at its right end. One opens and closes the keyboard. Nothing else opens it, so that you can tap what a program shows. The other opens a box where you write or dictate a longer message before sending it, because typing directly into a terminal works badly with autocorrect. The bar always has the same height, and the box starts with one line and grows over the terminal, so neither changes the terminal's size. The part with the cursor moves up to stay in view. Pinching changes the text size. Tapping a link offers to open it. Programs that use the mouse get the rest, while you interact: a tap is a click, a tap with two fingers is a click with the right button, and holding a finger still before moving it is a drag. Moving it at once turns the wheel, or scrolls back. Holding a finger on a terminal and lifting it shows its text in a box, where you select and copy it as in other apps. The box has what is on the screen, so scroll there first.
+
+**Text.** Settings shows the font of the terminals and the size of the letters. Tapping one closes the settings and goes to the terminal that you interacted with last, with a slider and the fonts over the top of the screen. The terminal changes while the slider moves. A box next to it takes any size, such as 11.25. When there is no terminal to go to, the slider comes with a few lines of its own. The fonts are Android's own, Inconsolata, which comes with denoise, and one from a file on the phone. Android has no fonts that you install for all apps. What a font lacks comes from Android's.
 
 **Staying connected.** denoise stays connected while you use other apps or lock the phone. A permanent notification says so, and has a button to disconnect. After that, the last tree seen stays, with a button to connect again.
 
@@ -124,8 +131,8 @@ den already has a rule: the client that last attached, resized or typed sets the
 
 denoise uses den's two attach modes:
 
-- **Reading** (default): watch-only. The Mac's size does not change. denoise shows the terminal at its real width, scaled to fit, and you can zoom and pan.
-- **Typing**: read-write. Tapping "Type here", or a button at the end of the bar, makes the terminal fit the phone. Leaving the tab gives it back.
+- **Watch** (default): watch-only. The Mac's size does not change. denoise shows the terminal at its real width, scaled to fit, and you can zoom and pan.
+- **Interact**: read-write. The terminal fits the phone. Leaving the tab gives it back.
 
 denoise attaches only while the tab is on screen, so a tab you leave gives its size back at once.
 

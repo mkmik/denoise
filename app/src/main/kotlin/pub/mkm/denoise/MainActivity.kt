@@ -236,14 +236,14 @@ class MainActivity : ComponentActivity() {
         }, back,
     )
 
-    /** Leaves the settings for the terminal that was used last, because there you see what a choice does. */
+    /** Leaves the settings for the terminal that the user interacted with last, because there you see what a choice does. */
     private fun chooseText() {
         settings = false
         sizing = true
         val (connection, id) = model.terminals.last ?: return
         val on = model.connections.value.find { it.id == connection } ?: return
         val world = on.world.value
-        if (on.link.value is Link.On && world.tabs[id]?.let(world::session)?.running == true) openTab(on, id)
+        if (on.link.value is Link.On && model.interacts(connection, id) && world.tabs[id]?.let(world::session)?.running == true) openTab(on, id)
     }
 
     private fun open(on: Connection, to: Space, at: Tab?) {
