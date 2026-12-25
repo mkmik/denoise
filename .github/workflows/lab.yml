@@ -70,8 +70,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
         run: |
-          id=$(gh api "repos/$GH_REPO/actions/workflows/ci.yml/runs?head_sha=$(cat ui/sha)" --jq '.workflow_runs[0].id')
-          gh run download "$id" --name denoise-apk && mv app-release.apk app.apk
+          gh release download v0.0.34 -p '*.apk' -O app.apk
           sudo cp ui/mousetest /usr/bin/
       - name: Use the app
         timeout-minutes: 20
