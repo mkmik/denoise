@@ -132,7 +132,7 @@ private sealed interface Line {
     data class Title(override val key: String, val text: String) : Line
     data class Note(override val key: String, val text: String) : Line
     class Machine(val on: Seen, val open: Boolean) : Line {
-        override val key get() = "machine ${on.connection.id}"
+        override val key get() = Folds.machine(on.connection.id)
     }
 
     class State(val on: Seen) : Line {
@@ -149,7 +149,7 @@ private sealed interface Line {
 }
 
 /** With [several] connections, each has its own part, which can be folded too. */
-private fun lines(all: List<Seen>, several: Boolean, folds: Map<String, Boolean>): List<Line> = buildList {
+private fun lines(all: List<Seen>, several: Boolean, folds: Folds): List<Line> = buildList {
     val needs = all.flatMap { on -> on.world.needsYou().map { Line.Needy(on, it) } }.sortedByDescending { it.need.urgency }
     if (needs.isNotEmpty()) {
         add(Line.Title("needs", "Needs you"))
@@ -159,7 +159,7 @@ private fun lines(all: List<Seen>, several: Boolean, folds: Map<String, Boolean>
     for (on in all) {
         val id = on.connection.id
         if (several) {
-            val open = folds["machine $id"] ?: true
+            val open = folds.open(Folds.machine(id), true)
             add(Line.Machine(on, open))
             // One unlock is for all, so that is said once, at the top.
             if (on.link != Link.Locked && (on.link !is Link.On || on.connection.problem.isNotEmpty())) add(Line.State(on))
@@ -170,7 +170,7 @@ private fun lines(all: List<Seen>, several: Boolean, folds: Map<String, Boolean>
             if (on.link is Link.On) add(Line.Note("loading $id", "Loading…"))
             continue
         }
-        fun rows(host: String?) = world.rows(host) { folds[on.place(it)] ?: !it.collapsed }.mapTo(this) { Line.Branch(on, it) }
+        fun rows(host: String?) = world.rows(host) { folds.open(on.place(it), !it.collapsed) }.mapTo(this) { Line.Branch(on, it) }
         rows(null)
         for (host in world.hosts.keys) {
             add(Line.Title("host $id $host", if (several) "${on.connection.label} › $host" else host))
@@ -181,13 +181,13 @@ private fun lines(all: List<Seen>, several: Boolean, folds: Map<String, Boolean>
 
 /**
  * The Space trees of all connections, below what needs the user. [place] is how far it is
- * scrolled, and [folds] what is folded only here: a Mac's tree stays as it is. [last] is the
+ * scrolled. Folding something only changes the phone: a Mac's tree stays as it is. [last] is the
  * [Seen.place] of the Space to mark, the one the user comes back from. [seek] says, once,
  * whether to scroll to it.
  */
 @Composable
 fun SpacesScreen(
-    model: Model, all: List<Seen>, place: LazyListState, folds: MutableMap<String, Boolean>, last: String?, seek: () -> Boolean,
+    model: Model, all: List<Seen>, place: LazyListState, last: String?, seek: () -> Boolean,
     unlock: () -> Unit, setAlerts: (Boolean) -> Unit, settings: () -> Unit, details: (Connection) -> Unit, open: (Connection, Space, Tab?) -> Unit,
 ) {
     val shown = all.filter { it.connection.saved.on }
@@ -219,7 +219,7 @@ fun SpacesScreen(
             only != null -> Banner(only.connection, only.link, unlock) { details(only.connection) }
             locked.isNotEmpty() -> Banner("Unlock the phone's key to connect to ${locked.joinToString { it.connection.label }}.", "Unlock", unlock)
         }
-        val lines = lines(shown, several, folds)
+        val lines = lines(shown, several, model.folds)
         LaunchedEffect(Unit) {
             if (!seek()) return@LaunchedEffect
             val seen = snapshotFlow { place.layoutInfo.visibleItemsInfo }.first { it.isNotEmpty() }
@@ -232,12 +232,12 @@ fun SpacesScreen(
                 when (line) {
                     is Line.Title -> Header(line.text)
                     is Line.Note -> Text(line.text, Modifier.padding(horizontal = 16.dp, vertical = 8.dp), style = MaterialTheme.typography.bodySmall)
-                    is Line.Machine -> Machine(line.on, line.open, { folds[line.key] = !line.open }, { asking = line.on.connection }) { details(line.on.connection) }
+                    is Line.Machine -> Machine(line.on, line.open, { model.fold(line.key, !line.open, true) }, { asking = line.on.connection }) { details(line.on.connection) }
                     is Line.State -> Banner(line.on.connection, line.on.link, unlock) { details(line.on.connection) }
                     is Line.Needy -> NeedCard(line.on.world, line.need, line.on.connection.label.takeIf { several }, line.leadsTo(last)) {
                         open(line.on.connection, line.need.space, line.need.tab)
                     }
-                    is Line.Branch -> Branch(line.on.world, line.row, line.leadsTo(last), { folds[line.on.place(line.row.space)] = !line.row.open }) {
+                    is Line.Branch -> Branch(line.on.world, line.row, line.leadsTo(last), { model.fold(line.on.place(line.row.space), !line.row.open, !line.row.space.collapsed) }) {
                         open(line.on.connection, line.row.space, null)
                     }
                 }

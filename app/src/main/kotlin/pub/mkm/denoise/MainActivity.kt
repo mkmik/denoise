@@ -37,7 +37,6 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
-import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -199,9 +198,8 @@ class MainActivity : ComponentActivity() {
             added = null
         }
         LaunchedEffect(space) { space?.let { last = it } }
-        // Out here, the tree keeps its place and its folds while a Space is on screen.
+        // Out here, the tree keeps its place while a Space is on screen.
         val tree = rememberLazyListState()
-        val folds = remember { mutableStateMapOf<String, Boolean>() }
 
         // A place is the id of a connection, and that of a Space there.
         val here = space?.let { place -> all.find { it.connection.id == place.substringBefore(' ') } }
@@ -232,7 +230,7 @@ class MainActivity : ComponentActivity() {
                     }, { openTab(here.connection, it) }) { link = it }
                 }
             }
-            else -> SpacesScreen(model, all, tree, folds, last, { seek.also { seek = false } }, ::unlock, ::alerts, { settings = true }, { editing = it.id }, ::open)
+            else -> SpacesScreen(model, all, tree, last, { seek.also { seek = false } }, ::unlock, ::alerts, { settings = true }, { editing = it.id }, ::open)
         }
     }
 
