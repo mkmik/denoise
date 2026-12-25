@@ -61,14 +61,14 @@ class Terminals(private val scope: CoroutineScope, private val colors: () -> Ter
     /** The terminal of the tab with id [tab] on the [connection] with that id. */
     fun get(connection: String, tab: String): Screen = screens.get("$connection $tab") { Screen(colors(), face, scope) }
 
-    /** The ids of the connection and the tab that the user looked at last. */
+    /** The ids of the connection and the tab that the user interacted with last. */
     var last: Pair<String, String>? = null
         private set
 
-    /** The user looks at this one now. */
-    fun use(connection: String, tab: String) {
+    /** The user looks at this one now, and may be [interactive]. */
+    fun use(connection: String, tab: String, interactive: Boolean) {
         get(connection, tab)
-        last = connection to tab
+        if (interactive) last = connection to tab
     }
 
     /** Disconnects the one of [connection] that was looked at the longest ago. */
@@ -290,7 +290,8 @@ class Screen(private val colors: TerminalColors?, private val face: () -> Face, 
     }
 
     fun send(bytes: ByteArray) {
-        if (!attached || bytes.isEmpty()) return
+        // Without a size of ours, the user only watches.
+        if (!attached || fit == null || bytes.isEmpty()) return
         out.trySend(Den.frame(Den.INPUT, bytes))
         toBottom()
     }

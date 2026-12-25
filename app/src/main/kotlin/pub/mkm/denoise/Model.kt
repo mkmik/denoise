@@ -71,6 +71,16 @@ class Model(private val context: Context) {
         prefs.edit { putFloat(FONT, font) }
     }
 
+    /** The terminals that the user interacts with, instead of only watching them: the ids of the connection and the tab. */
+    private var interactive by mutableStateOf(prefs.getStringSet(INTERACTIVE, null).orEmpty().toSet())
+
+    fun interacts(connection: String, tab: String) = "$connection $tab" in interactive
+    fun interact(connection: String, tab: String, on: Boolean) = keep("$connection $tab".let { if (on) interactive + it else interactive - it })
+    private fun keep(interactive: Set<String>) {
+        this.interactive = interactive
+        prefs.edit { putStringSet(INTERACTIVE, interactive) }
+    }
+
     val faces = Faces(context)
 
     /** The font that the user took from a file, or null. */
@@ -193,6 +203,7 @@ class Model(private val context: Context) {
         connection.close()
         // A machine that is added again later is a stranger again.
         prefs.edit { remove(HOST_KEY + connection.saved.address) }
+        keep(interactive.filterNot { it.startsWith("${connection.id} ") }.toSet())
         store()
     }
 
@@ -228,6 +239,7 @@ class Model(private val context: Context) {
         const val ALERTS = "alerts"
         const val FONT = "font"
         const val FACE = "face"
+        const val INTERACTIVE = "interactive"
 
         /** What the font from a file is called. */
         const val OWN_FACE = "own face"

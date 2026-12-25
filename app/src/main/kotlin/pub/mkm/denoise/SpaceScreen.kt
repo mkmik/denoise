@@ -15,6 +15,7 @@ import androidx.compose.material3.PrimaryScrollableTabRow
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -23,6 +24,7 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
@@ -47,12 +49,19 @@ fun SpaceScreen(
     var renaming by remember { mutableStateOf<Obj?>(null) }
     val pager = rememberPagerState { tabs.size }
     BackHandler(onBack = back)
+    val window = LocalView.current
+    DisposableEffect(window) { onDispose { window.closeKeyboard() } }
     asking?.let { kind ->
         Ask(kind.title, kind.label, optional = kind == New.TERMINAL, onClose = { asking = null }) { text ->
             connection.act { on ->
                 val now = connection.world.value
                 when (kind) {
-                    New.TERMINAL -> openTab(on.dennet.newTerminal(now, space, text, on.home))
+                    New.TERMINAL -> {
+                        val id = on.dennet.newTerminal(now, space, text, on.home)
+                        // It is for the phone, so there is no other size to keep.
+                        model.interact(connection.id, id, true)
+                        openTab(id)
+                    }
                     New.WEB -> openTab(on.dennet.newWeb(now, space, if ("://" in text) text else "https://$text"))
                     New.SPACE -> open(on.dennet.newSpace(now, space, text), null)
                 }
