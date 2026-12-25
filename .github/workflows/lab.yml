@@ -40,6 +40,11 @@ jobs:
           ssh-keygen -q -t ed25519 -N '' -f hostkey
           printf 'Port 2222\nHostKey %s/hostkey\nStrictModes no\nUsePAM no\nPidFile %s/sshd.pid\nAuthorizedKeysFile %s/.ssh/authorized_keys\n' "$PWD" "$PWD" "$HOME" > sshd_config
           /usr/sbin/sshd -f "$PWD/sshd_config" -E "$PWD/sshd.log"
+          # A second machine, with another home, that keeps its keys elsewhere.
+          mkdir -p "$HOME/other" && for d in .local .config .cache; do mkdir -p "$HOME/$d"; ln -s "$HOME/$d" "$HOME/other/$d"; done
+          printf 'Port 2223\nHostKey %s/hostkey\nStrictModes no\nUsePAM no\nPidFile %s/sshd2.pid\nAuthorizedKeysFile %s/elsewhere\nSetEnv HOME=%s/other\n' "$PWD" "$PWD" "$HOME" "$HOME" > sshd2_config
+          touch "$HOME/elsewhere"
+          /usr/sbin/sshd -f "$PWD/sshd2_config" -E "$PWD/sshd2.log"; /usr/sbin/sshd -V || true
           env -u XDG_RUNTIME_DIR -u XDG_STATE_HOME nohup dennet server run --den /usr/local/bin/den > dennet.log 2>&1 &
           sleep 3
           env -u XDG_RUNTIME_DIR -u XDG_STATE_HOME dennet apply -f "$GITHUB_WORKSPACE/ui/space.yaml"
@@ -73,10 +78,11 @@ jobs:
           id=$(gh api "repos/$GH_REPO/actions/workflows/ci.yml/runs?head_sha=$(cat ui/sha)" --jq '.workflow_runs[0].id')
           gh run download "$id" --name denoise-apk && mv app-release.apk app.apk
           sudo cp ui/mousetest /usr/bin/
+          gh release download v0.0.42 --pattern '*.apk' --output old.apk
       - name: Use the app
         timeout-minutes: 20
         run: |
-          sleep 10; timeout 200 adb install app.apk
+          sleep 10; timeout 200 adb install old.apk
           OUT=shots python3 -u ui/lab.py
       - name: Logs
         if: always()
@@ -84,7 +90,7 @@ jobs:
         run: |
           mkdir -p shots
           timeout 60 adb logcat -d -t 4000 > shots/logcat.txt || true
-          for f in sshd dennet emulator; do echo "== $f"; tail -n 15 "$RUNNER_TEMP/$f.log" || true; done
+          for f in sshd sshd2 dennet emulator; do echo "== $f"; tail -n 15 "$RUNNER_TEMP/$f.log" || true; done
           pip install -q pillow --break-system-packages || pip install -q pillow
           python3 - <<'P'
           import base64, glob, io
