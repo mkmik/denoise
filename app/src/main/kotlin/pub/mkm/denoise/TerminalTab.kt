@@ -175,6 +175,12 @@ fun TerminalTab(model: Model, connection: Connection, on: Link.On?, world: World
         }
         wake = null
     }
+    // An open keyboard comes along from another tab, but not to a terminal that is only being watched.
+    LaunchedEffect(active) {
+        if (active && keyboardOpen) {
+            if (interactive) wake = if (composing) Into.MESSAGE else Into.TERMINAL else closeKeyboard()
+        }
+    }
     var messageHeight by remember { mutableIntStateOf(0) }
     BackHandler(interactive && composing) { composing = false }
     // Goes up when the user taps a terminal that is only being watched.
