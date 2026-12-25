@@ -1,7 +1,9 @@
 package pub.mkm.denoise
 
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.time.ZoneId
 import java.time.ZonedDateTime
@@ -43,6 +45,23 @@ class ConnectionTest {
         assertEquals("denoise 2", KeyNote.newId(list.take(1)))
         assertEquals("denoise 1", KeyNote.newId(emptyList()))
         assertEquals("my  key", KeyNote.clean(" my\n\tkey\u0000"))
+    }
+
+    @Test
+    fun remembersFolds() {
+        val none = Folds.read(null)
+        assertTrue(none.open("1 default/a", usual = true))
+        assertFalse(none.open("1 default/a", usual = false))
+        val some = none.with("1 default/a", open = false, usual = true).with("1 default/b", open = true, usual = false)
+            .with(Folds.machine("1"), open = false, usual = true).with("12 default/a", open = false, usual = true)
+        val again = Folds.read(some.write())
+        assertEquals(some, again)
+        assertFalse(again.open("1 default/a", usual = true))
+        assertTrue(again.open("1 default/b", usual = false))
+        assertFalse(again.open(Folds.machine("1"), usual = true))
+        assertEquals("only the other connection's", none.with("12 default/a", open = false, usual = true), again.without("1"))
+        // Back to how it is on the Mac: from now on it follows the Mac.
+        assertEquals(none, none.with("1 default/a", open = false, usual = true).with("1 default/a", open = true, usual = true))
     }
 
     @Test

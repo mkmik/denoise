@@ -83,6 +83,17 @@ class Model(private val context: Context) {
         prefs.edit { putStringSet(INTERACTIVE, interactive) }
     }
 
+    /** What is folded in the list of Spaces. */
+    var folds by mutableStateOf(Folds.read(prefs.getString(FOLDS, null)))
+        private set
+
+    /** Opens or folds something there. [usual] is how it is when the user didn't touch it. */
+    fun fold(name: String, open: Boolean, usual: Boolean) = keep(folds.with(name, open, usual))
+    private fun keep(folds: Folds) {
+        this.folds = folds
+        prefs.edit { putString(FOLDS, folds.write()) }
+    }
+
     /** All special keys. The first ones are in the bar under a terminal. */
     var keys by mutableStateOf(SpecialKey.read(prefs.getString(KEYS, null)))
         private set
@@ -228,6 +239,7 @@ class Model(private val context: Context) {
         // A machine that is added again later is a stranger again.
         prefs.edit { remove(HOST_KEY + connection.saved.address) }
         keep(interactive.filterNot { it.startsWith("${connection.id} ") }.toSet())
+        keep(folds.without(connection.id))
         store()
     }
 
@@ -264,6 +276,7 @@ class Model(private val context: Context) {
         const val FONT = "font"
         const val FACE = "face"
         const val INTERACTIVE = "interactive"
+        const val FOLDS = "folds"
 
         /** The special keys. */
         const val KEYS = "keys"

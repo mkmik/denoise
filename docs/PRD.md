@@ -48,7 +48,7 @@ Coding agents run for a long time in dense. They stop when they need an answer, 
 
 **SSH keys.** Settings has a list of them, too. The first one is made on first start. When you make another, you give it a name and choose whether it asks for your fingerprint. A key's page says when it was made, last used and copied, and where it works: denoise asks every machine. "Add and use" moves a connection to the key. denoise adds it to `~/.ssh/authorized_keys` over the connection that is there, makes sure that it works, and only then switches. The old key keeps working until you delete it. Some machines keep their keys elsewhere. denoise notices, takes its line back, and says that you have to add the key there yourself. You can delete a key that no connection uses, and its line on the machines with it.
 
-**Spaces.** The first screen is the Space tree. Each row has the title, subtitle, badges and state dot. Folding a row only changes the phone. A "Needs you" section at the top lists the programs that are blocked, failed, or done and not looked at yet, with the program's own message, such as "Run make test?". Each Host has its own part of the list. With more than one connection, each connection has its own part too, which can be folded, and "Needs you" has the programs of all of them. The menu makes a new Space.
+**Spaces.** The first screen is the Space tree. Each row has the title, subtitle, badges and state dot. Folding a row only changes the phone, which remembers it. A row that you didn't fold or unfold on the phone is as it is in dense. A "Needs you" section at the top lists the programs that are blocked, failed, or done and not looked at yet, with the program's own message, such as "Run make test?". Each Host has its own part of the list. With more than one connection, each connection has its own part too, which can be folded, and "Needs you" has the programs of all of them. The menu makes a new Space.
 
 **A Space.** Tapping one shows its tabs. Swiping moves between them. One line above them has the Space's name, as far as it fits, and the tabs: dense's icon for what each one shows, and its number. A dot marks a tab whose program works or needs you. Tapping the name shows it whole, with the titles of the tabs below it, to tap. There you can also rename the Space. The menu makes a new terminal, a new web tab, or a Space inside this one. It also renames the Space and the tab on screen. A tab without a title shows the one its program sets. What dense shows in boxes beside the tree, such as dowt's panel, comes after the tabs.
 
@@ -65,7 +65,7 @@ While you interact, the rest of the bar has keys that a phone lacks, such as Ctr
 
 **Staying connected.** denoise stays connected while you use other apps or lock the phone. A permanent notification says so, and has a button to disconnect. After that, the last tree seen stays, with a button to connect again.
 
-**Coming back.** The tree keeps its place and its folds while a Space is on screen, and marks the Space you come back from.
+**Coming back.** The tree keeps its place while a Space is on screen, and marks the Space you come back from.
 
 **Alerts.** They are off until you turn them on in the menu. Then denoise shows a notification when something new needs you. Tapping it opens the tab.
 
