@@ -1,0 +1,24 @@
+apiVersion: den.mkm.pub/v1alpha1
+kind: Space
+metadata: {name: home}
+spec: {title: Home}
+---
+apiVersion: den.mkm.pub/v1alpha1
+kind: Den
+metadata: {name: shell}
+spec: {command: ["/bin/bash", "--norc"], size: {cols: 160, rows: 45}}
+---
+apiVersion: den.mkm.pub/v1alpha1
+kind: Den
+metadata: {name: shell-2}
+spec: {command: ["/bin/bash", "--norc"], size: {cols: 160, rows: 45}}
+---
+apiVersion: den.mkm.pub/v1alpha1
+kind: Surface
+metadata: {name: shell}
+spec: {space: home, order: 1, title: Shell, kind: terminal, terminal: {den: shell}}
+---
+apiVersion: den.mkm.pub/v1alpha1
+kind: Surface
+metadata: {name: shell-2}
+spec: {space: home, order: 2, title: Shell 2, kind: terminal, terminal: {den: shell-2}}
