@@ -135,6 +135,11 @@ private sealed interface Line {
         override val key get() = Folds.machine(on.connection.id)
     }
 
+    /** A Host that the dennet of [on] reaches. */
+    class Host(val on: Seen, val name: String, val open: Boolean) : Line {
+        override val key get() = Folds.host(on.connection.id, name)
+    }
+
     class State(val on: Seen) : Line {
         override val key get() = "state ${on.connection.id}"
     }
@@ -148,7 +153,7 @@ private sealed interface Line {
     }
 }
 
-/** With [several] connections, each has its own part, which can be folded too. */
+/** With [several] connections, each has its own part. That can be folded, and the part of a Host, too. */
 private fun lines(all: List<Seen>, several: Boolean, folds: Folds): List<Line> = buildList {
     val needs = all.flatMap { on -> on.world.needsYou().map { Line.Needy(on, it) } }.sortedByDescending { it.need.urgency }
     if (needs.isNotEmpty()) {
@@ -173,7 +178,9 @@ private fun lines(all: List<Seen>, several: Boolean, folds: Folds): List<Line> =
         fun rows(host: String?) = world.rows(host) { folds.open(on.place(it), !it.collapsed) }.mapTo(this) { Line.Branch(on, it) }
         rows(null)
         for (host in world.hosts.keys) {
-            add(Line.Title("host $id $host", if (several) "${on.connection.label} › $host" else host))
+            val open = folds.open(Folds.host(id, host), true)
+            add(Line.Host(on, host, open))
+            if (!open) continue
             if (world.hasSpaces(host)) rows(host) else add(Line.Note("wait $id $host", "Not reached yet"))
         }
     }
@@ -233,6 +240,7 @@ fun SpacesScreen(
                     is Line.Title -> Header(line.text)
                     is Line.Note -> Text(line.text, Modifier.padding(horizontal = 16.dp, vertical = 8.dp), style = MaterialTheme.typography.bodySmall)
                     is Line.Machine -> Machine(line.on, line.open, { model.fold(line.key, !line.open, true) }, { asking = line.on.connection }) { details(line.on.connection) }
+                    is Line.Host -> HostRow(if (several) "${line.on.connection.label} › ${line.name}" else line.name, line.open) { model.fold(line.key, !line.open, true) }
                     is Line.State -> Banner(line.on.connection, line.on.link, unlock) { details(line.on.connection) }
                     is Line.Needy -> NeedCard(line.on.world, line.need, line.on.connection.label.takeIf { several }, line.leadsTo(last)) {
                         open(line.on.connection, line.need.space, line.need.tab)
@@ -267,6 +275,18 @@ private fun Machine(on: Seen, open: Boolean, fold: () -> Unit, newSpace: () -> U
         "New Space…" to newSpace,
         "Connection…" to details,
         if (on.link == Link.Off) "Connect" to connection::connect else "Disconnect" to connection::pause,
+    )
+}
+
+/** The top of one Host's part of the list. */
+@Composable
+private fun HostRow(text: String, open: Boolean, fold: () -> Unit) = Row(
+    Modifier.fillMaxWidth().clickable(onClickLabel = if (open) "Fold" else "Unfold", onClick = fold).heightIn(min = 48.dp).padding(horizontal = 16.dp),
+    verticalAlignment = Alignment.CenterVertically,
+) {
+    Text(
+        "${if (open) "▾" else "▸"} $text", Modifier.semantics { heading() },
+        MaterialTheme.colorScheme.primary, style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = TextOverflow.Ellipsis,
     )
 }
 

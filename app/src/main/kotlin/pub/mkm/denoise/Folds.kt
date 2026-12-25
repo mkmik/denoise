@@ -3,9 +3,9 @@ package pub.mkm.denoise
 import org.json.JSONObject
 
 /**
- * What the user folded or unfolded in the list of Spaces, by name: [Seen.place] for a Space, and [machine]
- * for a connection. Only the phone knows this. What the user didn't touch is as usual: a Space as it is on
- * its Mac, a connection open.
+ * What the user folded or unfolded in the list of Spaces, by name: [Seen.place] for a Space, [machine]
+ * for a connection, and [host] for a Host. Only the phone knows this. What the user didn't touch is as usual:
+ * a Space as it is on its Mac, the others open.
  */
 data class Folds(private val changed: Map<String, Boolean> = emptyMap()) {
     fun open(name: String, usual: Boolean): Boolean = changed[name] ?: usual
@@ -20,6 +20,9 @@ data class Folds(private val changed: Map<String, Boolean> = emptyMap()) {
 
     companion object {
         fun machine(connection: String) = "machine $connection"
+
+        /** No Space has such a name, because its id has no blank. */
+        fun host(connection: String, name: String) = "$connection host $name"
 
         /** Reads what [write] wrote, or nothing. */
         fun read(text: String?): Folds {
