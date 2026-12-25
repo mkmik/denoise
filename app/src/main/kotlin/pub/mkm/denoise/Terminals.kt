@@ -154,6 +154,10 @@ class Screen(private val colors: TerminalColors?, private val face: () -> Face, 
     private var fit: Fit? = null
     private val ours get() = fit?.run { cols to rows }
 
+    /** The size we asked for last, also after the user stopped typing, or null. */
+    var last: Fit? = null
+        private set
+
     /** The sizes we asked for in this connection, as columns and rows. */
     private val asked = mutableSetOf<Pair<Int, Int>>()
 
@@ -236,6 +240,7 @@ class Screen(private val colors: TerminalColors?, private val face: () -> Face, 
     /** Shows the den until it hangs up. */
     private suspend fun follow(w: Wish, fit: Fit?) = coroutineScope {
         this@Screen.fit = fit
+        if (fit != null) last = fit
         size.value = null
         back = false
         asked.clear()
@@ -370,6 +375,7 @@ class Screen(private val colors: TerminalColors?, private val face: () -> Face, 
         val old = this.fit
         if (!attached || old == null || fit == old || loose && fit.near(old)) return
         this.fit = fit
+        last = fit
         asked += old.cols to old.rows
         asked += fit.cols to fit.rows
         out.trySend(Den.frame(Den.RESIZE, Den.size(fit.cols, fit.rows)))

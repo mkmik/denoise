@@ -81,6 +81,7 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.onLongClick
@@ -92,6 +93,8 @@ import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.withTimeoutOrNull
 
 /**
  * A terminal tab, in one of two modes. The user watches: the terminal keeps the size it has on the
@@ -126,16 +129,29 @@ fun TerminalTab(model: Model, connection: Connection, on: Link.On?, world: World
     }
     val latestFit by rememberUpdatedState(fit)
 
+    /**
+     * Someone who comes back finds the keyboard as it was, but it takes a moment to open again.
+     * Until then, the terminal has more room than it had. Waits for that to pass, so that the
+     * program doesn't draw everything twice.
+     */
+    suspend fun settle() {
+        val last = screen.last ?: return
+        withTimeoutOrNull(1_500) { snapshotFlow { latestFit }.first { it == last } }
+    }
+
     LaunchedEffect(on, session?.socket, session?.running, interactive, ours, active, room == IntSize.Zero) {
         if (!active) return@LaunchedEffect screen.leave()
         model.terminals.use(connection.id, tab.id, interactive)
         if (on != null && room != IntSize.Zero && session?.running == true) {
+            if (ours) settle()
             screen.open(Screen.Wish(on.mac, session.socket, session.pid, via, ours)) { latestFit }
         }
     }
-    LaunchedEffect(ours, active, composing, sizing, screen.attached) {
-        // The keyboard closes when the user leaves.
-        if (!ours || !active) return@LaunchedEffect
+    // The keyboard closes as soon as the user leaves, so what fits then doesn't count.
+    val here = active && LocalWindowInfo.current.isWindowFocused
+    LaunchedEffect(ours, here, composing, sizing, screen.attached) {
+        if (!ours || !here) return@LaunchedEffect
+        if (!sizing) settle()
         val fits = snapshotFlow { latestFit }
         // The lines wrap anew while the slider moves, but not for each step: the program has to keep up.
         if (sizing) fits.collect {
@@ -271,7 +287,8 @@ fun TerminalTab(model: Model, connection: Connection, on: Link.On?, world: World
 
 /** Closes the keyboard, whatever it types into. Compose's own way only does it for Compose's text fields. */
 fun View.closeKeyboard() {
-    windowInsetsController?.hide(android.view.WindowInsets.Type.ime())
+    // The window's insets controller can do it too, but then Android opens it again when the user comes back to the app.
+    context.getSystemService(InputMethodManager::class.java).hideSoftInputFromWindow(windowToken, 0)
 }
 
 /** What the keyboard types into. */
