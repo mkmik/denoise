@@ -6,6 +6,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.async
 import kotlinx.coroutines.delay
@@ -55,7 +56,44 @@ class Mac private constructor(private val ssh: SshClient, private val makeRoom: 
          * can: sshd allows only so many commands at a time (MaxSessions, 10 unless changed).
          */
         suspend fun connect(address: Address, blob: ByteArray, sign: (ByteArray) -> ByteArray, trusted: PublicKey?, makeRoom: suspend () -> Unit): Mac {
-            val (user, host, port) = address
+            val ssh = open(address, trusted)
+            try {
+                when (val r = ssh.authenticate(address.user, KeyAuth(blob, sign))) {
+                    AuthResult.Success -> {}
+                    is AuthResult.Failure -> throw RefusedException("The Mac refused this phone's key for ${address.user}. Is it in ~/.ssh/authorized_keys?")
+                    is AuthResult.Error -> throw IOException(r.message, r.cause)
+                }
+                return Mac(ssh, makeRoom)
+            } catch (e: Throwable) {
+                ssh.disconnect()
+                throw e
+            }
+        }
+
+        /**
+         * Whether the machine lets the public key [blob] in. With [sign] it logs in to find out.
+         * Without, it only asks, which needs no unlock and starts nothing there.
+         */
+        suspend fun accepts(address: Address, blob: ByteArray, sign: ((ByteArray) -> ByteArray)?, trusted: PublicKey?): Boolean {
+            val ssh = open(address, trusted)
+            try {
+                // Only a key that would do has to sign.
+                var good = false
+                val r = ssh.authenticate(address.user, KeyAuth(blob) { data ->
+                    good = sign == null
+                    sign?.invoke(data)
+                })
+                if (r is AuthResult.Error) throw IOException(r.message, r.cause)
+                return good || r == AuthResult.Success
+            } finally {
+                // Also when nobody waits any more, but not for long: the network can be dead.
+                withContext(NonCancellable) { withTimeoutOrNull(2_000) { ssh.disconnect() } }
+            }
+        }
+
+        /** Connects, up to where one has to log in. */
+        private suspend fun open(address: Address, trusted: PublicKey?): SshClient {
+            val (_, host, port) = address
             val ssh = SshClient(SshClientConfig {
                 this.host = host
                 this.port = port
@@ -75,12 +113,7 @@ class Mac private constructor(private val ssh: SshClient, private val makeRoom: 
                     is ConnectResult.AlgorithmMismatch -> throw IOException(r.message)
                     is ConnectResult.ProtocolError -> throw IOException(r.message, r.cause)
                 }
-                when (val r = ssh.authenticate(user, KeyAuth(blob, sign))) {
-                    AuthResult.Success -> {}
-                    is AuthResult.Failure -> throw RefusedException("The Mac refused this phone's key for $user. Is it in ~/.ssh/authorized_keys?")
-                    is AuthResult.Error -> throw IOException(r.message, r.cause)
-                }
-                return Mac(ssh, makeRoom)
+                return ssh
             } catch (e: Throwable) {
                 ssh.disconnect()
                 throw e
@@ -94,7 +127,8 @@ class Mac private constructor(private val ssh: SshClient, private val makeRoom: 
         fun quote(s: String) = "'${s.replace("'", "'\\''")}'"
     }
 
-    private class KeyAuth(private val blob: ByteArray, private val sign: (ByteArray) -> ByteArray) : AuthHandler {
+    /** Logs in with one key. If [sign] returns null, not even with that. */
+    private class KeyAuth(private val blob: ByteArray, private val sign: (ByteArray) -> ByteArray?) : AuthHandler {
         override suspend fun onPublicKeysNeeded() = listOf(AuthPublicKey(PhoneKey.TYPE, blob))
         override suspend fun onSignatureRequest(key: AuthPublicKey, dataToSign: ByteArray) = sign(dataToSign)
         override suspend fun onKeyboardInteractivePrompt(name: String, instruction: String, prompts: List<KeyboardInteractiveCallback.Prompt>): List<String>? = null

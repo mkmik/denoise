@@ -14,6 +14,7 @@ import org.connectbot.sshlib.SshSigning
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertThrows
 import org.junit.Assert.assertTrue
 import org.junit.Assume.assumeTrue
@@ -25,6 +26,7 @@ import java.io.File
 import java.io.IOException
 import java.net.ServerSocket
 import java.net.Socket
+import java.nio.file.Files
 import java.security.KeyPairGenerator
 import java.security.Signature
 import java.security.spec.ECGenParameterSpec
@@ -37,8 +39,23 @@ class MacTest {
     val dir = TemporaryFolder()
     private lateinit var sshd: Process
     private lateinit var address: Address
-    private val keys = KeyPairGenerator.getInstance("EC").apply { initialize(ECGenParameterSpec("secp256r1")) }.generateKeyPair()
-    private val blob = SshSigning.encodePublicKeyBlob(keys.public)
+    private class Key {
+        private val pair = KeyPairGenerator.getInstance("EC").apply { initialize(ECGenParameterSpec("secp256r1")) }.generateKeyPair()
+        val blob = SshSigning.encodePublicKeyBlob(pair.public)
+        val public = "${PhoneKey.TYPE} ${Base64.getEncoder().encodeToString(blob)}"
+
+        fun sign(data: ByteArray): ByteArray = Signature.getInstance("SHA256withECDSA").run {
+            initSign(pair.private)
+            update(data)
+            SshSigning.encodeEcdsaSignature(PhoneKey.TYPE, sign())
+        }
+    }
+
+    private val key = Key()
+
+    /** Which keys may log in. */
+    private val known by lazy { File(dir.root, "known") }
+    private lateinit var host: PublicKey
 
     /** A server that says back what it hears, instead of a den. */
     private val echo = ServerSocket(0)
@@ -49,13 +66,17 @@ class MacTest {
         assumeTrue(File(SSHD).canExecute() || System.getenv("CI") != null)
         val host = File(dir.root, "host")
         ProcessBuilder("ssh-keygen", "-q", "-t", "ed25519", "-N", "", "-f", host.path).inheritIO().start().waitFor()
-        val known = File(dir.root, "known").apply { writeText("${PhoneKey.TYPE} ${Base64.getEncoder().encodeToString(blob)}\n") }
+        known.writeText("${key.public}\n")
         val port = ServerSocket(0).use { it.localPort }
         // Linux's nc needs -N to do what macOS's does: end when its input does.
         File(dir.root, "nc").apply { writeText("#!/bin/sh\nexec /usr/bin/nc -N \"\$@\"\n") }.setExecutable(true)
         val config = File(dir.root, "config").apply {
             writeText("Port $port\nListenAddress 127.0.0.1\nHostKey $host\nAuthorizedKeysFile $known\nMaxSessions $MAX\nStrictModes no\nUsePAM no\nPidFile ${dir.root}/pid\nSetEnv PATH=${dir.root}:/usr/bin:/bin\n")
         }
+        // Newer ones turn away whoever fails to log in too often. That would be us.
+        val text = config.readText()
+        config.appendText("PerSourcePenalties no\n")
+        if (ProcessBuilder(SSHD, "-t", "-f", config.path).start().waitFor() != 0) config.writeText(text)
         sshd = ProcessBuilder(SSHD, "-D", "-e", "-f", config.path).inheritIO().start()
         while (runCatching { Socket("127.0.0.1", port).close() }.isFailure) Thread.sleep(50)
         address = Address(System.getProperty("user.name")!!, "127.0.0.1", port)
@@ -83,18 +104,13 @@ class MacTest {
 
     private fun signal(name: String, pid: Int) = ProcessBuilder("kill", "-$name", "$pid").start().waitFor()
 
-    private fun sign(data: ByteArray): ByteArray = Signature.getInstance("SHA256withECDSA").run {
-        initSign(keys.private)
-        update(data)
-        SshSigning.encodeEcdsaSignature(PhoneKey.TYPE, sign())
-    }
-
     private suspend fun connect(makeRoom: suspend () -> Unit = {}): Mac {
-        suspend fun with(trusted: PublicKey?) = Mac.connect(address, blob, ::sign, trusted, makeRoom)
+        suspend fun with(trusted: PublicKey?) = Mac.connect(address, key.blob, key::sign, trusted, makeRoom)
         return try {
             with(null)
         } catch (e: HostKeyException) {
             assertFalse(e.changed)
+            host = e.key
             with(e.key)
         }
     }
@@ -106,6 +122,65 @@ class MacTest {
     }
 
     private fun test(body: suspend () -> Unit) = runBlocking { withTimeout(120_000) { body() } }
+
+    @Test
+    fun movesToAnotherKey() = test {
+        val mac = connect()
+        val new = Key()
+        val file = known.path
+        suspend fun asks(key: Key) = Mac.accepts(address, key.blob, null, host)
+        suspend fun works(key: Key) = Mac.accepts(address, key.blob, key::sign, host)
+        assertTrue(asks(key))
+        assertTrue(works(key))
+        assertFalse(asks(new))
+        assertFalse(works(new))
+        assertFalse("a signature with another key is no good", Mac.accepts(address, key.blob, new::sign, host))
+        assertThrows(HostKeyException::class.java) { runBlocking { Mac.accepts(address, key.blob, null, null) } }
+
+        assertEquals(true, mac.authorize(new.public, "It's \"new\" \$HOME %s", key.public, file))
+        assertEquals("only once", false, mac.authorize(new.public, "again", key.public, file))
+        assertEquals("${key.public}\n${new.public} It's \"new\" \$HOME %s\n", known.readText())
+        assertTrue(works(new))
+        assertTrue("the old one still works", works(key))
+        assertTrue(mac.lists(key.public, file))
+
+        assertTrue(mac.forbid(key.public, file))
+        assertFalse(mac.lists(key.public, file))
+        assertFalse(asks(key))
+        assertTrue(works(new))
+        mac.disconnect()
+    }
+
+    @Test
+    fun aNewKeyGetsTheOptionsOfTheOld() = test {
+        val mac = connect()
+        val new = Key().public
+        val old = Key().public
+        val file = File(dir.root, "home/.ssh/keys")
+        assertEquals("makes the file", true, mac.authorize(new, "new", old, file.path))
+        assertEquals("$new new\n", file.readText())
+        file.writeText("# from=\"no\" $old\nssh-ed25519 AAAA other\nfrom=\"10.0.0.*,::1\",no-pty $old phone")
+        assertEquals(true, mac.authorize(new, "new", old, file.path))
+        assertEquals("from=\"10.0.0.*,::1\",no-pty $new new", file.readLines().last())
+        assertEquals(4, file.readLines().size)
+        // No old key at all.
+        file.writeText("from=\"10.0.0.1\" ssh-ed25519 AAAA other\n")
+        assertEquals(true, mac.authorize(new, "new", "", file.path))
+        assertEquals("$new new", file.readLines().last())
+
+        // A link stays one, and an empty key deletes nothing.
+        val link = File(dir.root, "link").toPath().also { Files.createSymbolicLink(it, file.toPath()) }
+        assertFalse(mac.forbid("", link.toString()))
+        assertTrue(mac.forbid(new, link.toString()))
+        assertTrue(Files.isSymbolicLink(link))
+        assertEquals("from=\"10.0.0.1\" ssh-ed25519 AAAA other\n", file.readText())
+        assertTrue(mac.forbid("ssh-ed25519 AAAA", file.path))
+        assertEquals("the last one, too", "", file.readText())
+
+        assertNull("no way to write there", mac.authorize(new, "new", old, "/dev/null/keys"))
+        assertFalse(mac.forbid(new, "/dev/null/keys"))
+        mac.disconnect()
+    }
 
     /** Swiping past terminals used to end the whole connection. */
     @Test

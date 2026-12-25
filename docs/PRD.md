@@ -44,7 +44,9 @@ Coding agents run for a long time in dense. They stop when they need an answer, 
 
 **First start.** You enter the SSH address of your Mac (`user@host`, its Tailscale name). denoise makes an SSH key on the phone and shows the public half, to add to `~/.ssh/authorized_keys` on the Mac. On first connection it shows the Mac's host key fingerprint, and you accept it. If that key ever changes, denoise refuses to connect and says why. The connection's settings then let you compare the new key and accept it.
 
-**Connections.** Settings has a list of them, where you add, change, switch off and remove them. Each one connects by itself and has its own state, so a machine that is asleep doesn't get in the way of the others. A connection has an address and, if you want, a name. All use the same key, so one unlock is enough.
+**Connections.** Settings has a list of them, where you add, change, switch off and remove them. Each one connects by itself and has its own state, so a machine that is asleep doesn't get in the way of the others. A connection has an address and, if you want, a name. Each one uses one of the phone's SSH keys.
+
+**SSH keys.** Settings has a list of them, too. The first one is made on first start. When you make another, you give it a name and choose whether it asks for your fingerprint. A key's page says when it was made, last used and copied, and where it works: denoise asks every machine. "Add and use" moves a connection to the key. denoise adds it to `~/.ssh/authorized_keys` over the connection that is there, makes sure that it works, and only then switches. The old key keeps working until you delete it. Some machines keep their keys elsewhere. denoise notices, takes its line back, and says that you have to add the key there yourself. You can delete a key that no connection uses, and its line on the machines with it.
 
 **Spaces.** The first screen is the Space tree. Each row has the title, subtitle, badges and state dot. Folding a row only changes the phone. A "Needs you" section at the top lists the programs that are blocked, failed, or done and not looked at yet, with the program's own message, such as "Run make test?". Each Host has its own part of the list. With more than one connection, each connection has its own part too, which can be folded, and "Needs you" has the programs of all of them. The menu makes a new Space.
 
@@ -171,10 +173,11 @@ For Hosts:
 
 The phone's key opens a shell on your Mac. Whoever can use it can do anything you can do there.
 
-- The key is made in the Android Keystore and can't be copied off the phone.
-- Using it requires unlocking with fingerprint or screen lock. denoise asks when it starts. An unlock lasts 60 seconds, so a connection that drops later needs another one. Unlocking the phone counts too, and denoise then connects again by itself.
-- If the connection drops while the phone is in your pocket, it stays down until then. The notification says so.
-- denoise only asks for an unlock when something answers at the machine's address. Otherwise one that is switched off would make it ask again and again.
+- The keys are made in the Android Keystore and can't be copied off the phone.
+- By default a key works without asking. Then the phone's screen lock is what protects your machines: whoever has the phone unlocked can open a shell on them. A connection that stays open in the background makes that so anyway, whatever the key does. In return, denoise connects again by itself, also while the phone is locked in your pocket.
+- You can make a key that asks for your fingerprint or screen lock. Android fixes that when it makes the key. An unlock lasts 60 seconds, and unlocking the phone counts, too. A connection that drops later stays down until the next unlock. The notification says so. denoise only asks when something answers at the machine's address. Otherwise one that is switched off would make it ask again and again.
+- A new key gets the options of the old one's line in `authorized_keys`, such as `from="…"`, so moving to it never allows more than before.
+- To sshd, asking about a key that it doesn't know is a failed login, and newer versions turn away whoever has a few of those. So denoise looks in the file first, and doesn't repeat a question by itself within a minute.
 - Host keys are checked, as described above.
 - Terminal output is untrusted. A link opens only after a tap and a question that shows the whole address, and only if it is a web or mail address. Programs can't read the clipboard.
 - A web page from the internet can't reach the Mac through denoise. Only a tab whose page is on the Mac can.
@@ -205,7 +208,7 @@ The phone's key opens a shell on your Mac. Whoever can use it can do anything yo
 
 **M3: other machines.** Built. Hosts, through `ssh -W` on the Mac. *Done when a Host's terminal opens on the phone.*
 
-**After that.** Built: new tabs and new Spaces, alerts, Extension panels, web tabs, copying text from a terminal, themes, several connections.
+**After that.** Built: new tabs and new Spaces, alerts, Extension panels, web tabs, copying text from a terminal, themes, several connections, several SSH keys.
 
 "Built" means that the code is there and tested without a phone. It becomes "Done" when it has worked on a real phone.
 
@@ -233,5 +236,4 @@ The times are targets, not measurements.
 
 ## Open questions
 
-1. **Should alerts survive a dropped connection?** They would if the key could sign without an unlock while alerts are on. But then anyone who gets into denoise, or finds a hole in it, can use the key at any time. For now, safety wins.
-2. **Is "Reading" the right default?** It protects the Mac's layout, but wide terminals are small on a phone. Using it will show.
+1. **Is "Reading" the right default?** It protects the Mac's layout, but wide terminals are small on a phone. Using it will show.

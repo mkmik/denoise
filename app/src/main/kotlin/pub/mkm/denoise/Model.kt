@@ -37,14 +37,16 @@ class App : Application() {
     val model by lazy { Model(this) }
 }
 
-/** The connections, the phone's key and the settings. One per process: it outlives the activity. */
+/** The connections, the phone's keys and the settings. One per process: it outlives the activity. */
 class Model(private val context: Context) {
     /** What went wrong last, apart from the connections, or empty. */
     var problem by mutableStateOf("")
 
-    /** One key for all connections. */
-    var key by mutableStateOf<PhoneKey?>(null)
+    /** The phone's SSH keys, in the order in which they were made. There is always one, unless something went wrong. */
+    var sshKeys by mutableStateOf(emptyList<PhoneKey>())
         private set
+
+    fun sshKey(id: String): PhoneKey? = sshKeys.find { it.id == id }
 
     // Named after the only thing it had once.
     private val prefs = context.getSharedPreferences("mac", Context.MODE_PRIVATE)
@@ -132,7 +134,6 @@ class Model(private val context: Context) {
 
     val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     val terminals = Terminals(scope, { theme.terminal }, { face })
-    private var unlockedOnce = false
 
     /** In the order in which the user added them. */
     val connections = MutableStateFlow<List<Connection>>(emptyList())
@@ -147,7 +148,7 @@ class Model(private val context: Context) {
         context.getSystemService(ConnectivityManager::class.java).registerDefaultNetworkCallback(object : ConnectivityManager.NetworkCallback() {
             override fun onAvailable(network: Network) = kick()
         })
-        // Unlocking the phone also unlocks the key, so a connection that dropped can come back at once.
+        // Unlocking the phone also unlocks the keys that ask, so a connection that dropped can come back at once.
         context.registerReceiver(object : BroadcastReceiver() {
             override fun onReceive(context: Context, intent: Intent) = kick()
         }, IntentFilter(Intent.ACTION_USER_PRESENT), Context.RECEIVER_NOT_EXPORTED)
@@ -170,29 +171,43 @@ class Model(private val context: Context) {
         }
         Alerts.start(context, this)
         connections.value = Saved.read(prefs.getString(CONNECTIONS, null), prefs.getString(ADDRESS, null)).map(::make)
-        loadKey()
+        loadKeys()
     }
 
     private fun make(saved: Saved) = Connection(this, saved).also { Alerts.follow(context, this, it) }
 
-    /** Loads the key, and connects what the user wants connected. */
-    fun loadKey() {
+    /** Loads the keys, or makes the first one, and connects what the user wants connected. */
+    fun loadKeys() {
         try {
-            key = PhoneKey.load()
+            keep(
+                KeyNote.read(prefs.getString(SSH_KEYS, null)).mapNotNull(PhoneKey::load)
+                    .ifEmpty { listOf(PhoneKey.make(KeyNote(KeyNote.FIRST, "denoise"), asks = false)) },
+            )
             problem = ""
         } catch (e: Exception) {
-            Log.e(TAG, "key", e)
-            problem = "Can't make a key. The phone needs a screen lock. (${e.message})"
+            Log.e(TAG, "keys", e)
+            problem = "Can't load the SSH keys. (${e.message})"
         }
         connect()
     }
 
-    /** Whether the user has to unlock [key] before it can be used. */
-    fun locked(key: PhoneKey) = !unlockedOnce || key.locked
+    private fun keep(keys: List<PhoneKey>) {
+        sshKeys = keys
+        prefs.edit { putString(SSH_KEYS, KeyNote.write(keys.map { it.note })) }
+    }
 
-    fun unlocked() {
-        unlockedOnce = true
-        kick()
+    fun makeKey(name: String, asks: Boolean): PhoneKey =
+        PhoneKey.make(KeyNote(KeyNote.newId(sshKeys.map { it.note }), KeyNote.clean(name)), asks).also { keep(sshKeys + it) }
+
+    /** Writes something down about the key with this [id]. */
+    fun noteKey(id: String, change: (KeyNote) -> KeyNote) = keep(sshKeys.map { if (it.id == id) it.with(change(it.note)) else it })
+
+    /** Deletes a key that no connection uses. */
+    fun deleteKey(key: PhoneKey) {
+        if (connections.value.any { it.saved.key == key.id }) return
+        PhoneKey.delete(key.id)
+        keep(sshKeys.filter { it.id != key.id })
+        connections.value.forEach { it.access.remove(key.id) }
     }
 
     fun kick() = connections.value.forEach { it.kick() }
@@ -249,7 +264,10 @@ class Model(private val context: Context) {
         const val FONT = "font"
         const val FACE = "face"
         const val INTERACTIVE = "interactive"
+
+        /** The special keys. */
         const val KEYS = "keys"
+        const val SSH_KEYS = "ssh keys"
 
         /** What the font from a file is called. */
         const val OWN_FACE = "own face"

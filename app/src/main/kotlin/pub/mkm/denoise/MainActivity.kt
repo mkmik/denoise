@@ -72,6 +72,9 @@ class MainActivity : ComponentActivity() {
 
     /** The id of the connection that was just added. Its Spaces come on screen when it works. */
     private var added by mutableStateOf<String?>(null)
+
+    /** The id of the SSH key that is on screen, [NEW] to make one, or null. */
+    private var sshKey by mutableStateOf<String?>(null)
     private var prompt: CancellationSignal? = null
 
     private val askAlerts = registerForActivityResult(RequestPermission()) { granted ->
@@ -94,6 +97,7 @@ class MainActivity : ComponentActivity() {
             sizing = savedInstanceState.getBoolean(SIZING)
             editing = savedInstanceState.getString(EDITING)
             added = savedInstanceState.getString(ADDED)
+            sshKey = savedInstanceState.getString(SSH_KEY)
         }
         setContent {
             val theme = model.theme
@@ -138,6 +142,7 @@ class MainActivity : ComponentActivity() {
         settings = false
         sizing = false
         editing = null
+        sshKey = null
         seek = true
     }
 
@@ -150,12 +155,13 @@ class MainActivity : ComponentActivity() {
         outState.putBoolean(SIZING, sizing)
         outState.putString(EDITING, editing)
         outState.putString(ADDED, added)
+        outState.putString(SSH_KEY, sshKey)
     }
 
     override fun onStart() {
         super.onStart()
-        // The user may be back from setting a screen lock.
-        if (model.key == null) model.loadKey()
+        // Something went wrong. Maybe it doesn't now.
+        if (model.sshKeys.isEmpty()) model.loadKeys()
         model.visible.value = true
     }
 
@@ -205,9 +211,12 @@ class MainActivity : ComponentActivity() {
             ?.let { (connection, stranger) -> StrangerDialog(connection, stranger) }
 
         val edited = all.find { it.connection.id == editing }
+        val opened = sshKey?.let(model::sshKey)
         when {
+            sshKey == NEW -> NewKeyScreen(model, { sshKey = it.id }) { sshKey = null }
+            opened != null -> KeyScreen(model, all, opened) { sshKey = null }
             editing == NEW || edited != null -> key(editing) { Edit(edited, all) { editing = null } }
-            settings -> SettingsScreen(model, all, { editing = it?.id ?: NEW }, ::chooseText) { settings = false }
+            settings -> SettingsScreen(model, all, { editing = it?.id ?: NEW }, { sshKey = it?.id ?: NEW }, ::chooseText) { settings = false }
             all.isEmpty() -> Edit(null, all, null)
             here != null && (now != null || !here.world.loaded) -> {
                 val details = { editing = here.connection.id }
@@ -229,7 +238,7 @@ class MainActivity : ComponentActivity() {
 
     @Composable
     private fun Edit(one: Seen?, all: List<Seen>, back: (() -> Unit)?) = ConnectionScreen(
-        model, one, all, { askLocal.launch(Manifest.permission.ACCESS_LOCAL_NETWORK) }, { settings = true },
+        model, one, all, { askLocal.launch(Manifest.permission.ACCESS_LOCAL_NETWORK) }, { settings = true }, { sshKey = it.id },
         {
             added = it.id
             editing = it.id
@@ -297,7 +306,7 @@ class MainActivity : ComponentActivity() {
             .setAllowedAuthenticators(Authenticators.BIOMETRIC_STRONG or Authenticators.DEVICE_CREDENTIAL)
             .build()
             .authenticate(signal, mainExecutor, object : BiometricPrompt.AuthenticationCallback() {
-                override fun onAuthenticationSucceeded(result: BiometricPrompt.AuthenticationResult) = model.unlocked()
+                override fun onAuthenticationSucceeded(result: BiometricPrompt.AuthenticationResult) = model.kick()
                 override fun onAuthenticationError(code: Int, message: CharSequence) {
                     if (!signal.isCanceled) model.problem = message.toString()
                 }
@@ -310,6 +319,7 @@ class MainActivity : ComponentActivity() {
         const val LAST = "last"
         const val EDITING = "editing"
         const val ADDED = "added"
+        const val SSH_KEY = "ssh key"
         const val NEW = "new"
     }
 }

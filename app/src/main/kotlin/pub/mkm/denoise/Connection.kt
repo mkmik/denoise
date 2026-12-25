@@ -2,6 +2,7 @@ package pub.mkm.denoise
 
 import android.util.Log
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import kotlinx.coroutines.CancellationException
@@ -43,8 +44,8 @@ data class Address(val user: String, val host: String, val port: Int) {
     }
 }
 
-/** What we remember about a connection. [on] is whether the user wants it. */
-data class Saved(val id: String, val name: String, val address: String, val on: Boolean) {
+/** What we remember about a connection. [on] is whether the user wants it, and [key] the id of the SSH key that it uses. */
+data class Saved(val id: String, val name: String, val address: String, val on: Boolean, val key: String = KeyNote.FIRST) {
     /** What to call it. */
     val label get() = name.ifEmpty {
         val a = Address.parse(address) ?: return@ifEmpty address
@@ -53,17 +54,13 @@ data class Saved(val id: String, val name: String, val address: String, val on: 
 
     companion object {
         fun write(list: List<Saved>): String = JSONArray(
-            list.map { JSONObject().put("id", it.id).put("name", it.name).put("address", it.address).put("on", it.on) },
+            list.map { JSONObject().put("id", it.id).put("name", it.name).put("address", it.address).put("on", it.on).put("key", it.key) },
         ).toString()
 
         /** Reads what [write] wrote. Without it, [old] is the only address that denoise had before it knew several. */
         fun read(text: String?, old: String?): List<Saved> {
             if (text == null) return listOfNotNull(old?.takeIf { Address.parse(it) != null }?.let { Saved("1", "", it, on = true) })
-            val list = JSONArray(text)
-            return List(list.length()) { i ->
-                val o = list.getJSONObject(i)
-                Saved(o.getString("id"), o.getString("name"), o.getString("address"), o.getBoolean("on"))
-            }
+            return JSONArray(text).objects().map { Saved(it.getString("id"), it.getString("name"), it.getString("address"), it.getBoolean("on"), it.optString("key", KeyNote.FIRST)) }
         }
 
         /** An id that none of [list] has. */
@@ -83,6 +80,9 @@ sealed interface Link {
     /** [home] is the home directory on the Mac. */
     class On(val mac: Mac, val dennet: Dennet, val home: String) : Link
 }
+
+/** What a machine says about a key: nothing yet, that it knows it, that it doesn't, that it still doesn't after denoise added it, or it doesn't answer. */
+enum class Access { ASKING, YES, NO, ELSEWHERE, SILENT }
 
 /** The connection to one Mac, and what its dennet told us through it. It outlives the activity. */
 class Connection(private val model: Model, saved: Saved) {
@@ -107,6 +107,12 @@ class Connection(private val model: Model, saved: Saved) {
     var unreachable by mutableStateOf(false)
         private set
 
+    /** What the machine says about the keys that it doesn't use, by their ids, as far as someone wanted to know. */
+    val access = mutableStateMapOf<String, Access>()
+
+    /** When it said so. */
+    private val asked = mutableMapOf<String, Long>()
+
     val scope = CoroutineScope(SupervisorJob(model.scope.coroutineContext.job) + Dispatchers.Main.immediate)
     private var job: Job? = null
 
@@ -126,17 +132,83 @@ class Connection(private val model: Model, saved: Saved) {
     /** Takes over what the user changed. */
     fun change(new: Saved) {
         val moved = new.address != saved.address
+        val other = new.key != saved.key
         saved = new
         if (moved || !new.on) {
             pause()
             forget()
         }
-        if (new.on && (moved || link.value == Link.Off)) connect()
+        if (moved) access.clear()
+        if (new.on && (moved || other || link.value == Link.Off)) connect()
     }
+
+    /**
+     * Finds out whether the machine knows [key]. That needs no unlock. For sshd, asking about a key
+     * that it doesn't know is a failed login, and after a few of those it turns the phone away for
+     * a while. So this looks into the file first, and doesn't ask [again] too soon by itself.
+     */
+    fun ask(key: PhoneKey, again: Boolean = false) {
+        val old = access[key.id]
+        val recent = System.currentTimeMillis() - (asked[key.id] ?: 0) < 60_000
+        if (old == Access.ASKING || recent && !again && old != null && old != Access.SILENT) return
+        look(key) {
+            when {
+                (link.value as? Link.On)?.mac?.lists(key.public) == true || accepts(key, null) -> Access.YES
+                old == Access.ELSEWHERE -> old
+                else -> Access.NO
+            }
+        }
+    }
+
+    /**
+     * Uses [key] from now on. If the machine doesn't know it yet, denoise adds it there first, and
+     * makes sure that it works. The old key stays there: if anything goes wrong, it still works.
+     */
+    fun take(key: PhoneKey) {
+        val known = access[key.id] == Access.YES
+        val mac = (link.value as? Link.On)?.mac
+        access[key.id] = Access.ASKING
+        look(key) {
+            var added = false
+            if (!known) added = (mac ?: return@look Access.NO).authorize(key.public, key.name, model.sshKey(saved.key)?.public.orEmpty()) ?: return@look Access.ELSEWHERE
+            if (accepts(key, if (key.locked) null else key::sign)) {
+                model.save(saved.copy(key = key.id))
+                Access.YES
+            } else {
+                // The machine looks somewhere else for its keys, so the line is of no use.
+                if (added) mac?.forbid(key.public)
+                Access.ELSEWHERE
+            }
+        }
+    }
+
+    private fun look(key: PhoneKey, body: suspend () -> Access) {
+        if (key.id !in access) access[key.id] = Access.ASKING
+        scope.launch {
+            access[key.id] = try {
+                body()
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                Log.w(TAG, "${key.name} on $label", e)
+                Access.SILENT
+            }
+            asked[key.id] = System.currentTimeMillis()
+        }
+    }
+
+    private suspend fun accepts(key: PhoneKey, sign: ((ByteArray) -> ByteArray)?): Boolean = withTimeoutOrNull(20_000) {
+        Mac.accepts(Address.parse(saved.address)!!, key.blob, sign, model.trusted(saved.address))
+    } ?: throw IOException("$label doesn't answer")
 
     fun connect() {
         val where = Address.parse(saved.address) ?: return
-        val key = model.key ?: return
+        if (model.sshKeys.isEmpty()) return
+        val key = model.sshKey(saved.key)
+        if (key == null) {
+            problem = "Its SSH key is gone. Choose another one."
+            return
+        }
         val old = job
         job = scope.launch {
             old?.cancel()
@@ -195,7 +267,7 @@ class Connection(private val model: Model, saved: Saved) {
             pause = (pause * 2).coerceAtMost(if (model.visible.value) 15_000 else 120_000)
         }
         while (true) {
-            while (model.locked(key)) {
+            while (key.locked) {
                 // Asking for an unlock makes no sense for a Mac that is asleep.
                 if (reaches(where)) {
                     link.value = Link.Locked
@@ -213,6 +285,7 @@ class Connection(private val model: Model, saved: Saved) {
                     Mac.connect(where, key.blob, key::sign, model.trusted(saved.address)) { withContext(Dispatchers.Main) { model.terminals.makeRoom(id) } }
                 } ?: throw IOException("${where.host} doesn't answer")
                 unreachable = false
+                model.noteKey(key.id) { it.copy(used = System.currentTimeMillis()) }
                 use(mac) { pause = 1_000L }
             } catch (e: CancellationException) {
                 throw e
