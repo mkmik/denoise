@@ -106,4 +106,6 @@ gradle testDebugUnitTest assembleRelease
 ## License
 
 MIT. See [LICENSE](LICENSE). Inconsolata, in `app/src/main/res/font`, has the
-[SIL Open Font License](app/src/main/assets/inconsolata-license.txt).
+[SIL Open Font License](app/src/main/assets/inconsolata-license.txt). So does `symbols` there, which has
+some characters of Noto Sans Symbols 2, made to fit a terminal's cell
+([license](app/src/main/assets/symbols-license.txt)).

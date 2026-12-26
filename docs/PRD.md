@@ -62,7 +62,7 @@ A Space's own screen has neither, to leave the room to the terminal.
 **A terminal.** Under it is a bar. At its left end a button shows which of two modes the terminal is in, and changes it:
 
 - **Watch** (an eye). The terminal keeps the size it has on the Mac, because not every program can cope with another one. Pinch to zoom, drag to move and to scroll back. Nothing you do reaches the program. The bar says so, and so does a tap on the terminal.
-- **Interact** (a mouse's arrow, filled). The terminal fits the phone. What you type goes straight into it, and so do taps.
+- **Interact** (a mouse's arrow, filled). The terminal fits the phone. What you type goes straight into it, and so do taps. A terminal has only one size, and whoever used it last sets it. So when someone uses it on the Mac meanwhile, denoise shows it at the Mac's size and says so. A tap or a key gets it back, and so does coming back to the tab. Leaving is not using: when you look at another tab or app, or lock the phone, the terminal keeps the phone's size until someone uses it on the Mac. So nothing is drawn anew when you come back. The button that goes back to Watch does give the size back.
 
 Each terminal keeps its mode, also when denoise is closed. A terminal starts in Watch, except when you make it on the phone. Nothing else changes the mode: not the back gesture, not the keyboard.
 
@@ -99,7 +99,7 @@ flowchart LR
 
 dennet and every den listen on Unix sockets on the Mac. denoise reaches them by running `nc -U <socket>` there, which connects the command's input and output to the socket. All of these commands share one SSH connection to that Mac. sshd allows 10 of them at a time by default (`MaxSessions`): one for everything denoise asks dennet, one for each terminal it keeps open, and one for a panel. A web page from the Mac takes up to three.
 
-The last 8 terminals you looked at stay connected, on whichever machine they are, so going back to one is instant. When the Mac refuses to open one more, denoise disconnects the terminal you looked at the longest ago and tries again. That one keeps its last picture, and shows it while it connects again. A terminal that is only kept open never has the phone's size. A minute after you leave the app, denoise disconnects all terminals, because what programs write costs battery and data. The SSH connection itself, and what dennet says about your Spaces, stay.
+The last 7 terminals you looked at stay connected, on whichever machine they are, so going back to one is instant. When the Mac refuses to open one more, denoise disconnects the terminal you looked at the longest ago and tries again. That one keeps its last picture, and shows it while it connects again. A minute after you leave the app, denoise disconnects all terminals, because what programs write costs battery and data. The SSH connection itself, and what dennet says about your Spaces, stay.
 
 SSH is the only login. Neither dennet nor den gets a network port.
 
@@ -137,16 +137,16 @@ After a disconnect, denoise attaches again and gets a new snapshot. What you typ
 
 One den has one size. This matters because a phone is much narrower than a Mac window.
 
-den already has a rule: the client that last attached, resized or typed sets the size. So opening a tab on the phone makes the terminal phone-sized on the Mac too, until you type on the Mac again or the phone leaves.
+den's rule is: the size stays with the client that you did something at last. So opening a tab on the phone makes the terminal phone-sized on the Mac too, until you use it on the Mac again: type, click it, or move the mouse over it.
 
 denoise uses den's two attach modes:
 
 - **Watch** (default): watch-only. The Mac's size does not change. denoise shows the terminal at its real width, scaled to fit, and you can zoom and pan.
-- **Interact**: read-write. The terminal fits the phone. Leaving the tab gives it back.
+- **Interact**: read-write. The terminal fits the phone.
 
-denoise attaches only while the tab is on screen, so a tab you leave gives its size back at once.
+Leaving a tab changes nothing: it stays attached, and keeps its size. When denoise disconnects it, a minute after you left the app or because too many are open, it says so with a `detach` that keeps the size. Only going back to Watch gives it back. A den from before that `detach` gives the size back in both cases. When you come back and someone else has set the size meanwhile, denoise attaches again to take it.
 
-**den tells its clients the size.** It sends `cols` and `rows` in its `event` frame, after the snapshot and on every change. A watch-only client can't know how wide to draw without it. A typing client needs it too, for when the Mac takes the size back. Dens that were started before den did this don't send it. For those, denoise asks the tty of den's program once, with `stty size`, and doesn't notice later changes.
+**den tells its clients the size.** It sends `cols` and `rows` in its `event` frame, after the snapshot and on every change. A watch-only client can't know how wide to draw without it. A typing client needs it too, for when the Mac takes the size back. Dens that were started before den did this don't send it. For those, denoise asks the tty of den's program every second, with `stty size`, while you look at the terminal. When it changed, what came in the meantime was drawn for another size, so denoise connects again to get a good picture.
 
 ### Themes
 

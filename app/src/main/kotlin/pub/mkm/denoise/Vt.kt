@@ -121,8 +121,10 @@ class Vt(cols: Int, rows: Int, textSize: Float, private var face: Face, colors: 
             paint.color = cells[i + 1]
             if (flags and FAINT != 0) paint.alpha = 128
             val bold = flags and BOLD != 0
-            paint.typeface = if (bold && face.bold != null) face.bold else face.regular
-            paint.isFakeBoldText = bold && face.bold == null
+            // With more after it, it can ask for the colorful picture.
+            val symbol = if (flags and MORE == 0) face.symbol(cp) else null
+            paint.typeface = symbol ?: if (bold && face.bold != null) face.bold else face.regular
+            paint.isFakeBoldText = bold && face.bold == null && symbol == null
             paint.textSkewX = if (flags and ITALIC != 0) -0.2f else 0f
             paint.isUnderlineText = flags and UNDERLINE != 0
             paint.isStrikeThruText = flags and STRIKE != 0

@@ -15,7 +15,12 @@ import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.channelFlow
+import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.flow.filterNotNull
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.firstOrNull
 import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -86,8 +91,8 @@ class Terminals(private val scope: CoroutineScope, private val colors: () -> Ter
     private fun of(connection: String?): (String) -> Boolean = { connection == null || it.startsWith("$connection ") }
 
     private companion object {
-        /** On one Mac, with dennet and a panel or a command, just within the 10 that sshd allows. */
-        const val MAX = 8
+        /** On one Mac, with dennet, [Mac.sizes] and a panel or a command, just within the 10 that sshd allows. */
+        const val MAX = 7
     }
 }
 
@@ -118,8 +123,21 @@ class Screen(private val colors: TerminalColors?, private val face: () -> Face, 
         private set
 
     /** Whether the user is looking at it. */
-    var front = false
+    val front get() = looking.value
+    private val looking = MutableStateFlow(false)
+
+    /** Whether someone else set the size while the user was typing here, such as by typing on the Mac. Then this one only watches, until the user wants the terminal back. */
+    var taken by mutableStateOf(false)
         private set
+
+    /** What the user typed to take it back. It goes out once the terminal has our size again. */
+    private var waiting: MutableList<ByteArray>? = null
+
+    /** The size that the terminal really has, as columns and rows, once we know. */
+    private val size = MutableStateFlow<Pair<Int, Int>?>(null)
+
+    /** Whether the user has just come back to it, and we don't know yet whether someone else set the size meanwhile. */
+    private var back = false
 
     /** How many places have its picture on screen. Two are side by side during a swipe, but only one is in [front]. */
     private var showing = 0
@@ -134,20 +152,36 @@ class Screen(private val colors: TerminalColors?, private val face: () -> Face, 
 
     /** The size we asked for while typing, or null. */
     private var fit: Fit? = null
+    private val ours get() = fit?.run { cols to rows }
+
+    /** The size we asked for last, also after the user stopped typing, or null. */
+    var last: Fit? = null
+        private set
+
+    /** The sizes we asked for in this connection, as columns and rows. */
+    private val asked = mutableSetOf<Pair<Int, Int>>()
 
     /** Whether den says what size the terminal has. A den started before it did that doesn't. */
     private var tellsSize = true
 
     /** Connects, and stays connected. [fit] is asked for the size when [Wish.typing]. */
-    fun open(wish: Wish, fit: () -> Fit) {
-        front = true
-        connect(wish, fit)
+    fun open(wish: Wish, fit: suspend () -> Fit) {
+        if (!front) back = attached && wish == this.wish && wish.typing
+        // Coming back is using it, so it gets our size again if someone else set another one.
+        val lost = !front && back && tellsSize && size.value != ours
+        looking.value = true
+        connect(wish, fit, anew = lost)
     }
 
-    /** The user looks at something else. It stays connected, but the Mac gets its size back. */
+    /**
+     * The user looks at something else. It keeps its size, and stays connected. When it gave the size
+     * back, the program would draw everything anew, now and when the user comes back, and maybe
+     * nobody is at the Mac.
+     */
     fun leave() {
-        front = false
-        wish?.takeIf { connected && it.typing }?.let { w -> connect(w.copy(typing = false)) { throw IllegalStateException() } }
+        looking.value = false
+        taken = false
+        waiting = null
     }
 
     fun disconnect() {
@@ -155,8 +189,8 @@ class Screen(private val colors: TerminalColors?, private val face: () -> Face, 
         problem = ""
     }
 
-    private fun connect(new: Wish, fit: () -> Fit) {
-        if (connected && new == wish) return
+    private fun connect(new: Wish, fit: suspend () -> Fit, anew: Boolean) {
+        if (connected && new == wish && !anew) return
         val old = job
         wish = new
         problem = ""
@@ -171,10 +205,14 @@ class Screen(private val colors: TerminalColors?, private val face: () -> Face, 
                     "The terminal hung up. Trying again…"
                 } catch (e: CancellationException) {
                     throw e
+                } catch (e: Resized) {
+                    problem = ""
+                    continue
                 } catch (e: Exception) {
                     Log.w(TAG, "terminal", e)
                     e.message ?: e.toString()
                 }
+                waiting = null
                 if (!front) break
                 delay(2_000)
             }
@@ -202,11 +240,15 @@ class Screen(private val colors: TerminalColors?, private val face: () -> Face, 
     /** Shows the den until it hangs up. */
     private suspend fun follow(w: Wish, fit: Fit?) = coroutineScope {
         this@Screen.fit = fit
+        if (fit != null) last = fit
+        size.value = null
+        back = false
+        asked.clear()
         // Typed into an earlier connection: the user saw it go nowhere.
         while (out.tryReceive().isSuccess) { }
         w.mac.socket(w.socket, w.via).use { s ->
             s.write(Den.attach(fit?.cols ?: 80, fit?.rows ?: 24, typing = fit != null))
-            val writing = launch { for (frame in out) s.write(frame) }
+            val helpers = mutableListOf(launch { for (frame in out) s.write(frame) })
             try {
                 // The snapshot only makes sense at the right size, which comes after it.
                 val held = mutableListOf<Den.Frame>()
@@ -218,13 +260,27 @@ class Screen(private val colors: TerminalColors?, private val face: () -> Face, 
                     when (f.type) {
                         Den.SNAPSHOT, Den.OUTPUT -> if (sized) take(f) else held += f
                         Den.EVENT -> {
+                            // Only the first event has everything. After that, it is what changed.
                             val e = JSONObject(String(f.payload))
-                            tellsSize = e.has("cols")
-                            when {
-                                tellsSize -> layout(e.getInt("cols"), e.getInt("rows"))
-                                sized -> {}
-                                fit != null -> layout(fit.cols, fit.rows)
-                                else -> w.mac.size(w.pid, w.via).let { (cols, rows) -> layout(cols, rows) }
+                            if (e.has("cols")) {
+                                tellsSize = true
+                                val now = e.getInt("cols") to e.getInt("rows")
+                                layout(now.first, now.second)
+                                size.value = now
+                            } else if (!sized) {
+                                tellsSize = false
+                                helpers += launch { ask(w) }
+                                val now = fit?.run { cols to rows }
+                                    ?: withTimeoutOrNull(10_000) { size.filterNotNull().first() }
+                                    ?: throw IOException("Can't find the terminal's size")
+                                layout(now.first, now.second)
+                            }
+                            if (!sized) {
+                                helpers += launch { mind() }
+                                if (fit != null) {
+                                    waiting?.forEach { out.trySend(Den.frame(Den.INPUT, it)) }
+                                    waiting = null
+                                }
                             }
                             sized = true
                             held.forEach(::take)
@@ -237,13 +293,51 @@ class Screen(private val colors: TerminalColors?, private val face: () -> Face, 
                 }
             } finally {
                 attached = false
-                writing.cancel()
-                // Gives the size back to the Mac at once.
+                helpers.forEach { it.cancel() }
+                // Only a user who stops interacting is done with it. Otherwise it keeps its size, so
+                // that nothing is drawn anew when they come back.
+                val done = w.typing && wish?.typing == false
                 withContext(NonCancellable) {
-                    withTimeoutOrNull(500) { runCatching { s.write(Den.frame(Den.DETACH)) } }
+                    withTimeoutOrNull(500) { runCatching { s.write(Den.frame(Den.DETACH, if (done) ByteArray(0) else Den.KEEP_SIZE)) } }
                 }
             }
         }
+    }
+
+    /** Asks for the size of a terminal whose den doesn't tell it: all the time while the user looks at it, and otherwise once. */
+    private suspend fun ask(w: Wish): Nothing = looking.collectLatest { front ->
+        do {
+            try {
+                val sizes = w.mac.sizes(w.pid, w.via)
+                if (front) sizes.collect {
+                    // What came meanwhile is drawn for another size. Connecting anew also takes the size.
+                    if (back && it != ours && it !in asked) throw Resized()
+                    back = false
+                    size.value = it
+                } else if (size.value == null) size.value = sizes.firstOrNull()
+            } catch (e: IOException) {
+                Log.w(TAG, "terminal's size", e)
+            }
+            delay(5_000)
+        } while (front)
+    }
+
+    /** Notices when someone else sets the size. While the user is away, that is fine. */
+    private suspend fun mind(): Nothing = size.collectLatest { now ->
+        if (now == null) return@collectLatest
+        if (fit == null) {
+            // What came since is drawn for the new size. den has a good picture of it.
+            if (now != vt?.run { cols to rows }) throw Resized()
+            return@collectLatest
+        }
+        // It can also be on its way to the size that we asked for last.
+        if (now != ours && now in asked) delay(2_000)
+        if (now != ours && front) taken = true
+    }
+
+    /** The user wants the terminal back, in the phone's size. */
+    fun takeBack() {
+        taken = false
     }
 
     private fun take(f: Den.Frame) {
@@ -281,6 +375,9 @@ class Screen(private val colors: TerminalColors?, private val face: () -> Face, 
         val old = this.fit
         if (!attached || old == null || fit == old || loose && fit.near(old)) return
         this.fit = fit
+        last = fit
+        asked += old.cols to old.rows
+        asked += fit.cols to fit.rows
         out.trySend(Den.frame(Den.RESIZE, Den.size(fit.cols, fit.rows)))
         // den only answers when the number of cells changes. When it doesn't, only the letters do.
         if (!tellsSize || vt?.cols == fit.cols && vt?.rows == fit.rows) {
@@ -290,8 +387,17 @@ class Screen(private val colors: TerminalColors?, private val face: () -> Face, 
     }
 
     fun send(bytes: ByteArray) {
+        if (bytes.isEmpty()) return
+        if (taken) {
+            if (attached) waiting = mutableListOf()
+            takeBack()
+        }
+        waiting?.let {
+            it += bytes
+            return
+        }
         // Without a size of ours, the user only watches.
-        if (!attached || fit == null || bytes.isEmpty()) return
+        if (!attached || fit == null) return
         out.trySend(Den.frame(Den.INPUT, bytes))
         toBottom()
     }
@@ -313,6 +419,9 @@ class Screen(private val colors: TerminalColors?, private val face: () -> Face, 
         vt?.close()
         vt = null
     }
+
+    /** The terminal has another size than the one that we draw it with. */
+    private class Resized : Exception()
 
     private companion object {
         /** Sharp enough to zoom into. */

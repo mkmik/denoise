@@ -4,6 +4,8 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.take
 import kotlinx.coroutines.joinAll
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
@@ -179,6 +181,29 @@ class MacTest {
 
         assertNull("no way to write there", mac.authorize(new, "new", old, "/dev/null/keys"))
         assertFalse(mac.forbid(new, "/dev/null/keys"))
+        mac.disconnect()
+    }
+
+    @Test
+    fun followsTheSizeOfATerminal() = test {
+        val mac = connect()
+        val pid = File(dir.root, "program")
+        // Gives a program a terminal, as den does.
+        val script = ProcessBuilder("script", "-qfc", "stty cols 160 rows 45; echo $$ > $pid; exec sleep 60", "/dev/null").redirectOutput(File("/dev/null")).start()
+        try {
+            while (!pid.exists() || pid.readText().isBlank()) delay(50)
+            val program = pid.readText().trim()
+            val seen = mutableListOf<Pair<Int, Int>>()
+            mac.sizes(program.toInt(), null).distinctUntilChanged().take(2).collect {
+                seen += it
+                if (seen.size == 1) ProcessBuilder("sh", "-c", "stty cols 39 rows 33 < /proc/$program/fd/0").start().waitFor()
+            }
+            assertEquals(listOf(160 to 45, 39 to 33), seen)
+            // It doesn't go on for ever over there.
+            withTimeout(5_000) { while (ProcessBuilder("pgrep", "-f", "[o] tty= -p $program").start().waitFor() == 0) delay(100) }
+        } finally {
+            script.destroy()
+        }
         mac.disconnect()
     }
 

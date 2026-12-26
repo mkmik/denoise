@@ -13,6 +13,9 @@ object Den {
     const val INPUT = 4
     const val RESIZE = 5
     const val DETACH = 8
+
+    /** The payload of [DETACH] that ends only the connection. Without it, den gives the size to someone else. */
+    val KEEP_SIZE = byteArrayOf(1)
     const val EVENT = 9
 
     /** Snapshot and output payloads start with a u64 offset; the terminal's bytes follow. */

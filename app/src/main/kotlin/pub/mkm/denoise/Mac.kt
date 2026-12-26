@@ -10,7 +10,9 @@ import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.async
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withContext
@@ -214,11 +216,13 @@ class Mac private constructor(private val ssh: SshClient, private val makeRoom: 
     suspend fun run(command: String, via: String? = null): String? = read(command, via)?.let { String(it).trim() }
 
     suspend fun read(command: String, via: String? = null): ByteArray? =
-        start(if (via == null) command else "$HOP -- ${quote(via)} ${quote(command)}").use { s ->
+        start(on(via, command)).use { s ->
             val out = ByteArrayOutputStream()
             for (chunk in s.stdout) out.write(chunk)
             out.toByteArray().takeIf { (s.exitInfo.await() as? SessionExit.Status)?.code == 0L }
         }
+
+    private fun on(via: String?, command: String) = if (via == null) command else "$HOP -- ${quote(via)} ${quote(command)}"
 
     /**
      * Connects to a Unix socket, on the Mac or, [via] it, on a Host.
@@ -235,16 +239,25 @@ class Mac private constructor(private val ssh: SshClient, private val makeRoom: 
         start(if (via == null) "nc ${quote(host)} $port" else "$HOP -W ${quote("$host:$port")} -- ${quote(via)}")
 
     /**
-     * The size of a den's terminal, as columns and rows.
+     * The size of a den's terminal, as columns and rows: now, and again every second for as long
+     * as someone collects it. After that, the next line that it prints ends it.
      *
      * ponytail: asks the tty of den's program, for dens started before den told its clients
-     * the size. It doesn't notice later changes. Drop it when no such den is left.
+     * the size. Drop it when no such den is left.
      */
-    suspend fun size(pid: Int, via: String?): Pair<Int, Int> {
-        val out = run("sh -c 'stty size < /dev/$(ps -o tty= -p $pid | tr -d \" \")'", via)
-        val n = out?.split(" ")?.mapNotNull { it.toIntOrNull() }
-        if (n?.size != 2) throw IOException("Can't find the terminal's size")
-        return n[1] to n[0]
+    fun sizes(pid: Int, via: String?): Flow<Pair<Int, Int>> = flow {
+        val ask = "sh -c 't=/dev/$(ps -o tty= -p $pid | tr -d \" \"); while s=$(stty size < \$t) && echo \"\$s\"; do sleep 1; done'"
+        start(on(via, ask)).use { s ->
+            var text = ""
+            for (chunk in s.stdout) {
+                val lines = (text + String(chunk)).split("\n")
+                text = lines.last()
+                for (line in lines.dropLast(1)) {
+                    val n = line.trim().split(" ").mapNotNull { it.toIntOrNull() }
+                    if (n.size == 2) emit(n[1] to n[0])
+                }
+            }
+        }
     }
 }
 
