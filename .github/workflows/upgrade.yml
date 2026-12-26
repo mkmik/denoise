@@ -1,0 +1,26 @@
+name: Upgrade
+on:
+  push:
+    branches: [ui-lab]
+    paths: ["up/**"]
+permissions:
+  contents: read
+jobs:
+  upgrade:
+    runs-on: macos-26
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: mlugg/setup-zig@d1434d08867e3ee9daa34448df10607b98908d29 # v2.2.1
+        with:
+          version: 0.17.0
+      - name: Build old and new dens
+        run: |
+          D=/tmp/n; mkdir -p $D; echo "D=$D" >> "$GITHUB_ENV"
+          git clone -q https://github.com/mkmik/den $D/src; cd $D/src
+          for c in 0979164 2d11234 3af1a9f 3acf68c 3b9063c 2c235a0; do git checkout -q $c && zig build && cp zig-out/bin/den $D/den-$c && echo "built $c $($D/den-$c __handoff-version)"; done
+          git checkout -q c33cea3 && zig build && cp zig-out/bin/den $D/den-new
+      - name: Try it
+        run: python3 up/upgrade.py 0979164 2d11234 3af1a9f 3acf68c 3b9063c 2c235a0

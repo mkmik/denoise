@@ -2,6 +2,7 @@ name: Lab
 on:
   push:
     branches: [ui-lab]
+    paths: ["ui/**"]
 permissions:
   contents: read
   actions: read
