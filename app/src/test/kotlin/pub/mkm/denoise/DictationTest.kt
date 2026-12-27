@@ -12,9 +12,9 @@ import okhttp3.ResponseBody.Companion.toResponseBody
 import org.apache.commons.compress.archivers.tar.TarArchiveEntry
 import org.apache.commons.compress.archivers.tar.TarArchiveOutputStream
 import org.apache.commons.compress.compressors.bzip2.BZip2CompressorOutputStream
-import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertThrows
 import org.junit.Rule
 import org.junit.Test
@@ -78,24 +78,73 @@ class DictationTest {
         assertEquals("0123456789", part.readText())
     }
 
+    /** Loud, but [quiet] in some places. */
+    private fun sound(size: Int, vararg quiet: IntRange) = FloatArray(size) { i -> if (quiet.any { i in it }) 0.01f else if (i % 2 == 0) 1f else -1f }
+
+    private fun end(sound: FloatArray, from: Int = 0, to: Int = sound.size) = phraseEnd(sound, from, to, most = 100, near = 40, pause = 30, moment = 10)
+
     @Test
-    fun cutsWhereItIsQuiet() {
-        val sound = FloatArray(250) { if (it in 80 until 90 || it in 165 until 175) 0f else if (it % 2 == 0) 1f else -1f }
-        val parts = cut(sound, most = 100, near = 40, moment = 10)
-        assertEquals(listOf(85, 85, 80), parts.map { it.size })
-        assertArrayEquals(sound, parts.reduce(FloatArray::plus), 0f)
-        assertEquals(listOf(100), cut(FloatArray(100), most = 100, near = 40, moment = 10).map { it.size })
-        assertEquals(listOf(0), cut(FloatArray(0)).map { it.size })
+    fun aPhraseEndsWithAPause() {
+        assertNull(end(sound(80)))
+        assertNull(end(sound(80, 60 until 80)))
+        assertEquals(65, end(sound(80, 50 until 80)))
+        // Only silence so far.
+        assertNull(end(sound(80, 0 until 80)))
+        assertNull(end(FloatArray(80)))
+        assertNull(end(FloatArray(0)))
+    }
+
+    @Test
+    fun aLongPhraseEndsWhereItIsQuiet() {
+        val sound = sound(250, 80 until 90, 165 until 175)
+        assertEquals(85, end(sound))
+        assertEquals(170, end(sound, 85))
+        assertNull(end(sound, 170))
+        assertNull(end(sound, 0, 100))
+    }
+
+    @Test
+    fun showsHowLoudItIs() {
+        assertEquals(0f, level(FloatArray(10), 0, 10), 0f)
+        assertEquals(0f, level(FloatArray(0), 0, 0), 0f)
+        assertEquals(1f, level(FloatArray(10) { 1f }, 0, 10), 0f)
+        // -40 dB
+        assertEquals(0.4f, level(FloatArray(10) { 0.01f }, 5, 10), 0.001f)
     }
 
     @Test
     fun putsTextAtTheCursor() {
-        fun at(text: String, from: Int, to: Int = from) = TextFieldValue(text, TextRange(from, to)).insert("new").let { it.text to it.selection.start }
+        fun at(text: String, from: Int, to: Int = from) =
+            TextRange(from, to).let { TextFieldValue(text, it).insert("new", it) }.let { (value, next) ->
+                assertEquals(next, value.selection)
+                value.text to next.start
+            }
         assertEquals("new" to 3, at("", 0))
         assertEquals("old new" to 7, at("old", 3))
         assertEquals("old new" to 7, at("old ", 4))
         assertEquals("a new b" to 5, at("a b", 2))
         assertEquals("a new." to 5, at("a.", 1))
         assertEquals("a new b" to 5, at("a xx b", 2, 4))
+    }
+
+    @Test
+    fun leavesTheCursorWhereTheUserCorrects() {
+        fun cursor(from: Int, to: Int) = TextFieldValue("one two", TextRange(from, to)).insert("new", TextRange(3)).first.let { it.text to it.selection }
+        assertEquals("one new two" to TextRange(1), cursor(1, 1))
+        assertEquals("one new two" to TextRange(0, 3), cursor(0, 3))
+        assertEquals("one new two" to TextRange(8, 11), cursor(4, 7))
+    }
+
+    @Test
+    fun theNextPhraseGoesAfterTheLastOne() {
+        fun at(at: Int, old: String, new: String) = TextRange(at).after(old, new).start
+        assertEquals(7, at(7, "one two", "one two"))
+        // Corrected before it, at it, and after it.
+        assertEquals(9, at(7, "won two", "three two"))
+        assertEquals(8, at(7, "one two", "one two,"))
+        assertEquals(3, at(3, "one two", "one three"))
+        // The word it is in is replaced, and everything is deleted.
+        assertEquals(5, at(5, "one two six", "one x six"))
+        assertEquals(0, at(7, "one two", ""))
     }
 }

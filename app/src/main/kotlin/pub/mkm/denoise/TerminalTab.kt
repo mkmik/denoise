@@ -75,6 +75,7 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.drawscope.withTransform
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
@@ -97,6 +98,7 @@ import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.onLongClick
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
@@ -565,7 +567,10 @@ private fun MessageBox(message: MutableState<TextFieldValue>, dictation: Dictati
         if (it) dictation.listen(message) else dictation.problem = "Android doesn't let denoise use the microphone. You can change that in Android's settings."
     }
     val context = LocalContext.current
+    val silent by remember(dictation) { derivedStateOf { dictation.levels.size == Dictation.LEVELS && dictation.levels.all { it == 0f } } }
     val status = when {
+        listening && dictation.guess == null -> "Listening… The text comes in a moment."
+        listening && silent -> "Listening… but it is silent."
         listening -> "Listening…"
         busy -> "Writing it down…"
         else -> dictation.problem
@@ -578,24 +583,39 @@ private fun MessageBox(message: MutableState<TextFieldValue>, dictation: Dictati
                 status, Modifier.padding(start = 12.dp, top = 8.dp, end = 12.dp).semantics { liveRegion = LiveRegionMode.Polite },
                 colors.onSurfaceVariant, style = MaterialTheme.typography.bodySmall,
             )
+            if (listening) Canvas(Modifier.fillMaxWidth().height(32.dp).padding(horizontal = 12.dp, vertical = 4.dp)) {
+                // The newest is at the right. Silence is a row of dots.
+                val step = size.width / Dictation.LEVELS
+                val wide = step * 0.6f
+                val levels = dictation.levels
+                levels.forEachIndexed { i, level ->
+                    val x = size.width - (levels.size - i - 0.5f) * step
+                    val half = (size.height - wide) * level / 2
+                    drawLine(colors.primary, Offset(x, size.height / 2 - half), Offset(x, size.height / 2 + half + 0.1f), wide, StrokeCap.Round)
+                }
+            }
             Row(verticalAlignment = Alignment.Bottom) {
-                BasicTextField(
-                    value = message.value,
-                    onValueChange = {
-                        message.value = it
-                        dictation.problem = ""
-                    },
-                    modifier = Modifier.weight(1f).padding(12.dp).focusRequester(focus),
-                    textStyle = style.copy(color = colors.onSurface),
-                    maxLines = 6,
-                    cursorBrush = SolidColor(colors.primary),
-                    decorationBox = { field ->
-                        Box {
-                            if (message.value.text.isEmpty()) Text("Message", color = colors.onSurfaceVariant, maxLines = 1, style = style)
-                            field()
-                        }
-                    },
-                )
+                Column(Modifier.weight(1f)) {
+                    BasicTextField(
+                        value = message.value,
+                        onValueChange = { dictation.edit(message, it) },
+                        modifier = Modifier.fillMaxWidth().padding(12.dp).focusRequester(focus),
+                        textStyle = style.copy(color = colors.onSurface),
+                        maxLines = 6,
+                        cursorBrush = SolidColor(colors.primary),
+                        decorationBox = { field ->
+                            Box {
+                                if (message.value.text.isEmpty()) Text("Message", color = colors.onSurfaceVariant, maxLines = 1, style = style)
+                                field()
+                            }
+                        },
+                    )
+                    val guess = dictation.guess
+                    if (busy && !guess.isNullOrEmpty()) Text(
+                        guess, Modifier.padding(start = 12.dp, end = 12.dp, bottom = 12.dp),
+                        colors.onSurfaceVariant, fontStyle = FontStyle.Italic, style = style,
+                    )
+                }
                 if (dictation.voice == Dictation.Voice.Ready) IconButton({
                     when {
                         listening -> dictation.stop(message)

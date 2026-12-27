@@ -88,7 +88,11 @@ program needs an answer. That works as long as denoise is connected.
 Turn on "Dictate messages" in Settings. denoise then downloads a speech model
 of 508 MB, which needs 1.2 GB of free space while it unpacks. After that, the
 box where you write a message has a microphone. Tap it, speak, and tap it
-again. The text appears in the box, so you can correct it before you send it.
+again.
+
+Moving bars show how loud you are. The words appear in grey while you speak,
+and can still change. When you pause, they become part of the message. Then you
+can correct them, also while you go on speaking.
 
 Only the download needs the internet. The phone writes down what you say by
 itself, and sends the sound nowhere. While it does, it needs about 2 GB of

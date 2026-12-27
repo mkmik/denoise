@@ -20,7 +20,10 @@ import java.io.File
 import java.io.FileOutputStream
 import java.io.IOException
 import java.security.MessageDigest
+import java.util.concurrent.atomic.AtomicInteger
 import kotlin.math.abs
+import kotlin.math.log10
+import kotlin.math.sqrt
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -28,10 +31,11 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.async
 import kotlinx.coroutines.cancelAndJoin
-import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.supervisorScope
 import kotlinx.coroutines.withContext
 import okhttp3.OkHttpClient
 import okhttp3.Request
@@ -114,20 +118,40 @@ class Dictation(context: Context, private val scope: CoroutineScope) {
     var listening by mutableStateOf(false)
         private set
 
+    /** How loud the last [LEVELS] moments were, from 0 to 1. */
+    var levels by mutableStateOf(emptyList<Float>())
+        private set
+
+    /** What the current phrase sounds like so far. It can still change. Null until the model is loaded. */
+    var guess by mutableStateOf<String?>(null)
+        private set
+
+    /** Where the next phrase goes in the message. */
+    private var place = TextRange.Zero
+
     /** Why there is no text, or empty. */
     var problem by mutableStateOf("")
     private var dictating: Job? = null
 
-    /** Listens until [stop], and then adds the text to [message]. Needs the permission for the microphone. */
+    /** Listens until [stop], and adds each phrase to [message] when it is over. Needs the permission for the microphone. */
     fun listen(message: MutableState<TextFieldValue>) {
         if (into != null || voice != Voice.Ready) return
         into = message
+        place = message.value.selection
         listening = true
+        levels = emptyList()
+        guess = null
         problem = ""
         dictating = scope.launch {
+            var empty = true
             try {
-                val text = hear()
-                if (text.isEmpty()) problem = "Heard nothing." else message.value = message.value.insert(text)
+                hear { phrase ->
+                    empty = false
+                    val (new, next) = message.value.insert(phrase, place)
+                    message.value = new
+                    place = next
+                }
+                if (empty) problem = "Heard nothing."
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
@@ -140,20 +164,55 @@ class Dictation(context: Context, private val scope: CoroutineScope) {
         }
     }
 
+    /** The user changed [message] to [new], maybe while speaking. The next phrase still goes where it belongs. */
+    fun edit(message: MutableState<TextFieldValue>, new: TextFieldValue) {
+        if (into === message) place = place.after(message.value.text, new.text)
+        message.value = new
+        problem = ""
+    }
+
     /** Switches the microphone off, if it is on for [message]. */
     fun stop(message: MutableState<TextFieldValue>) {
         if (into === message) listening = false
     }
 
-    private suspend fun hear(): String = coroutineScope {
+    /**
+     * Gives each phrase to [settle]. The model can't listen along: it only writes down sound that is
+     * complete. But it is fast, so it writes the current phrase again and again, as a [guess].
+     */
+    private suspend fun hear(settle: (String) -> Unit) = supervisorScope {
         // Takes a while, so it starts while the user speaks. It isn't kept, because it takes almost 2 GB of memory.
-        val engine = async(Dispatchers.Default) { recognizer() }
+        val loading = async(Dispatchers.Default) { recognizer() }
         try {
-            val sound = withContext(Dispatchers.IO) { record() }
-            listening = false
-            withContext(Dispatchers.Default) { cut(sound).map { write(engine.await(), it) }.filter { it.isNotEmpty() }.joinToString(" ") }
+            val sound = FloatArray(LONGEST)
+            val heard = AtomicInteger()
+            val ear = async(Dispatchers.IO) { record(sound, heard) }
+            val engine = loading.await()
+            guess = ""
+            var from = 0
+            var seen = 0
+            while (true) {
+                // Asked first, so that nothing comes after what is heard by then.
+                val last = ear.isCompleted
+                val to = heard.get()
+                if (!last && to - seen < RATE / 2) {
+                    delay(50)
+                    continue
+                }
+                seen = to
+                val end = phraseEnd(sound, from, to) ?: if (last) to else null
+                val text = if (from == to) "" else withContext(Dispatchers.Default) { write(engine, sound.copyOfRange(from, end ?: to)) }
+                if (end == null) guess = text else {
+                    if (text.isNotEmpty()) settle(text)
+                    guess = ""
+                    from = end
+                    if (last && end == to) break
+                }
+            }
+            // Fails if the microphone did. What it heard before that is written down.
+            ear.await()
         } finally {
-            withContext(NonCancellable) { runCatching { engine.await() }.getOrNull()?.release() }
+            withContext(NonCancellable) { runCatching { loading.await() }.getOrNull()?.release() }
         }
     }
 
@@ -180,9 +239,9 @@ class Dictation(context: Context, private val scope: CoroutineScope) {
         }
     }
 
-    /** What the microphone hears, until [listening] is off. */
+    /** Fills [sound] with what the microphone hears, until [listening] is off. [heard] says how much is there. */
     @SuppressLint("MissingPermission")
-    private suspend fun record(): FloatArray {
+    private suspend fun record(sound: FloatArray, heard: AtomicInteger) {
         val least = AudioRecord.getMinBufferSize(RATE, AudioFormat.CHANNEL_IN_MONO, AudioFormat.ENCODING_PCM_FLOAT)
         // The buffer takes a second, in bytes, so nothing is lost when the phone is busy.
         val mic = AudioRecord(
@@ -191,16 +250,17 @@ class Dictation(context: Context, private val scope: CoroutineScope) {
         try {
             if (mic.state != AudioRecord.STATE_INITIALIZED) throw IOException("The microphone doesn't work")
             mic.startRecording()
-            val sound = FloatArray(LONGEST)
             var size = 0
             do {
                 currentCoroutineContext().ensureActive()
-                val n = mic.read(sound, size, minOf(RATE / 10, LONGEST - size), AudioRecord.READ_BLOCKING)
+                val n = mic.read(sound, size, minOf(RATE / 20, sound.size - size), AudioRecord.READ_BLOCKING)
                 if (n < 0) throw IOException("The microphone stopped: $n")
+                levels = (levels + level(sound, size, size + n)).takeLast(LEVELS)
                 size += n
-            } while (listening && size < LONGEST)
-            return sound.copyOf(size)
+                heard.set(size)
+            } while (listening && size < sound.size)
         } finally {
+            listening = false
             mic.release()
         }
     }
@@ -219,6 +279,9 @@ class Dictation(context: Context, private val scope: CoroutineScope) {
 
         /** Samples per second. */
         internal const val RATE = 16_000
+
+        /** Three seconds, with 20 in each. */
+        const val LEVELS = 60
 
         /** The microphone goes off by itself after 5 minutes. */
         private const val LONGEST = 5 * 60 * RATE
@@ -294,27 +357,55 @@ internal suspend fun unpack(archive: File, dir: File) {
     }
 }
 
-/**
- * Cuts [sound] into parts of at most [most] samples, because the model needs more memory the longer
- * a part is. It cuts at the quietest tenth of a second among the last [near] samples of each, to not
- * cut a word in two.
- */
-internal fun cut(sound: FloatArray, most: Int = 30 * Dictation.RATE, near: Int = 8 * Dictation.RATE, moment: Int = Dictation.RATE / 10): List<FloatArray> {
-    val parts = mutableListOf<FloatArray>()
-    var from = 0
-    while (sound.size - from > most) {
-        val end = from + most
-        val quiet = (end - near..end - moment step moment).minBy { at -> (at until at + moment).sumOf { abs(sound[it]).toDouble() } }
-        parts += sound.copyOfRange(from, quiet + moment / 2)
-        from = quiet + moment / 2
-    }
-    return parts + sound.copyOfRange(from, sound.size)
+/** How loud [sound] is between [from] and [to]: 0 at -60 dB or less, 1 at -10 dB or more. */
+internal fun level(sound: FloatArray, from: Int, to: Int): Float {
+    if (from == to) return 0f
+    val power = (from until to).sumOf { sound[it].toDouble() * sound[it] } / (to - from)
+    return ((20 * log10(sqrt(power)) + 60) / 50).coerceIn(0.0, 1.0).toFloat()
 }
 
-/** Puts [new] where the cursor is, or in place of what is selected, and the cursor after it. */
-internal fun TextFieldValue.insert(new: String): TextFieldValue {
-    val before = text.take(selection.min)
-    val after = text.drop(selection.max)
+/**
+ * Where the phrase that starts at [from] ends, or null if it goes on. It is over when it was quiet
+ * for a [pause], compared to its loudest moment. One of more than [most] samples ends at the
+ * quietest [moment] among the last [near] of these, to not cut a word in two: the model needs more
+ * time and memory the longer a phrase is.
+ */
+internal fun phraseEnd(
+    sound: FloatArray, from: Int, to: Int,
+    most: Int = 15 * Dictation.RATE, near: Int = 5 * Dictation.RATE, pause: Int = Dictation.RATE * 3 / 2, moment: Int = Dictation.RATE / 10,
+): Int? {
+    fun loud(at: Int) = (at until at + moment).sumOf { abs(sound[it]).toDouble() }
+    if (to - from > most) {
+        val end = from + most
+        return (end - near..end - moment step moment).minBy(::loud) + moment / 2
+    }
+    if (to - from <= pause) return null
+    val quiet = (to - pause..to - moment step moment).maxOf(::loud)
+    val loudest = (from..to - moment step moment).maxOf(::loud)
+    // A tenth is 20 dB less. Where it is too noisy for that, phrases end at [most].
+    return if (quiet < loudest / 10) to - pause / 2 else null
+}
+
+/** Puts [new] in [place], with spaces around it. Also says where the next text goes. The cursor stays where it is, or moves along if it is in [place]. */
+internal fun TextFieldValue.insert(new: String, place: TextRange): Pair<TextFieldValue, TextRange> {
+    val before = text.take(place.min)
+    val after = text.drop(place.max)
     val start = if (before.isEmpty() || before.last().isWhitespace()) "$before$new" else "$before $new"
-    return TextFieldValue(if (after.firstOrNull()?.isLetterOrDigit() == true) "$start $after" else start + after, TextRange(start.length))
+    val all = if (after.firstOrNull()?.isLetterOrDigit() == true) "$start $after" else start + after
+    val next = TextRange(start.length)
+    fun moved(at: Int) = if (at <= place.min) at else maxOf(start.length, at + all.length - text.length)
+    return TextFieldValue(all, if (selection == place) next else TextRange(moved(selection.start), moved(selection.end))) to next
+}
+
+/** Where this place is after an edit made [new] out of [old]. */
+internal fun TextRange.after(old: String, new: String): TextRange {
+    val same = old.commonPrefixWith(new).length
+    val rest = old.commonSuffixWith(new).length
+    fun moved(at: Int) = when {
+        old.length - at <= rest -> new.length - (old.length - at)
+        at <= same -> at
+        // The text around it changed.
+        else -> new.length - rest
+    }
+    return TextRange(moved(start), moved(end))
 }
