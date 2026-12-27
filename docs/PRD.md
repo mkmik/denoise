@@ -161,7 +161,7 @@ den's snapshots leave out the default colors and the palette, so the phone doesn
 
 ### Panels and web pages
 
-- **Panels** are drawn by an Extension, such as dowt. denoise connects to the Extension's socket and speaks the same A2UI messages as dense. It knows all components of A2UI's basic catalog and dense's own, and says so where it meets another. Pictures, sound and video are a button that opens them. Commands that only make sense in dense's window don't work.
+- **Panels** are drawn by an Extension, such as dowt. denoise connects to the Extension's socket and speaks the same A2UI messages as dense. It knows all components of A2UI's basic catalog and dense's own, and says so where it meets another. Pictures, sound and video are a button that opens them. Commands that only make sense in dense's window don't work. When an Extension asks to show a Space or a tab within a minute after you tapped something in its panel, denoise goes there, as dense does. That is how dowt takes you to the worktree it just made.
 - **Web tabs** open in Android's own web view. A public page loads straight from the phone. A page on the Mac's `localhost`, or a file there, is fetched through SSH. That only works for reading: forms and WebSockets don't work, because Android doesn't let an app see what a page sends. Opening a port on the phone would solve it, but any other app on the phone could use that port too.
 
 ### Dictation

@@ -157,6 +157,18 @@ class ProtocolTest {
     }
 
     @Test
+    fun whatAPanelAsksToShow() {
+        fun asked(show: String): String? {
+            val panel = obj("panel", metadata = ""","annotations":{"dense.mkm.pub/show":${JSONObject.quote(show)}}""")
+            val tab = World.RESOURCES.getValue("surfaces")(panel) as Tab
+            return world.asked(tab)?.let { (space, at) -> "${space.id} ${at?.id}" }
+        }
+        assertEquals("default/child null", asked("""{"space":"child","at":"x"}"""))
+        assertEquals("a tab is enough", "default/child default/s2", asked("""{"surface":"s2","at":"x"}"""))
+        for (none in listOf("", "not json", """{"at":"x"}""", """{"space":"not here yet"}""", """{"surface":"not here yet"}""")) assertNull(none, asked(none))
+    }
+
+    @Test
     fun addresses() {
         assertEquals(Address("me", "mac", 22), Address.parse("me@mac"))
         assertEquals(Address("me", "mac.tail.net", 2222), Address.parse("me@mac.tail.net:2222"))

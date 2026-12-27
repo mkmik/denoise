@@ -4,6 +4,7 @@ import android.app.DatePickerDialog
 import android.app.TimePickerDialog
 import android.content.ClipData
 import android.content.ClipboardManager
+import android.os.SystemClock
 import android.text.format.DateFormat
 import android.util.Log
 import androidx.compose.foundation.clickable
@@ -119,15 +120,20 @@ private class PanelState(private val surface: String, val act: (Panel.Click) -> 
 
 /** A tab that an Extension draws. */
 @Composable
-fun PanelTab(on: Link.On?, world: World, tab: Tab, active: Boolean, openTab: (String) -> Unit, openUrl: (String) -> Unit) {
+fun PanelTab(on: Link.On?, world: World, tab: Tab, active: Boolean, open: (Space, Tab?) -> Unit, openTab: (String) -> Unit, openUrl: (String) -> Unit) {
     val context = LocalContext.current
     val endpoint = world.extensions["${tab.ns}/${tab.extension}"]?.endpoint
     val via = world.ssh(tab.ns)
     var note by remember { mutableStateOf("Opening…") }
+    // When the user last clicked something that the Extension does.
+    var clicked by remember(tab.name) { mutableStateOf<Long?>(null) }
     lateinit var state: PanelState
     state = remember(tab.name) {
         PanelState(tab.name) { click ->
-            if (click.event != null) return@PanelState state.send(click.event)
+            if (click.event != null) {
+                clicked = SystemClock.elapsedRealtime()
+                return@PanelState state.send(click.event)
+            }
             when (click.function) {
                 "openUrl" -> openUrl(click.args.optString("url"))
                 "copyText" -> context.getSystemService(ClipboardManager::class.java)
@@ -136,6 +142,18 @@ fun PanelTab(on: Link.On?, world: World, tab: Tab, active: Boolean, openTab: (St
                 else -> note = "denoise can't do ${click.function}"
             }
         }
+    }
+    // An Extension may ask to show something once a click's work is done, such as the Space of a new
+    // worktree. As in dense, only who clicked in the last minute goes there: others may look at the panel, too.
+    var handled by remember(tab.name) { mutableStateOf(tab.show) }
+    LaunchedEffect(world) {
+        if (tab.show == handled) return@LaunchedEffect
+        if (clicked?.let { SystemClock.elapsedRealtime() - it < 60_000 } == true) {
+            // It may arrive after the request. Then this runs again.
+            val (space, at) = world.asked(tab) ?: return@LaunchedEffect
+            open(space, at)
+        }
+        handled = tab.show
     }
     LaunchedEffect(on, endpoint, active) {
         if (!active || on == null) return@LaunchedEffect

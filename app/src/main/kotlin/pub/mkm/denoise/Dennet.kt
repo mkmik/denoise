@@ -61,6 +61,8 @@ data class Tab(
     val den: String = "",
     val web: Web? = null,
     val extension: String = "",
+    /** What a program or an Extension here asked to show last, as it wrote it. See [World.asked]. */
+    val show: String = "",
 ) : Obj
 
 /** What a tab shows. dense has an icon for each, too. */
@@ -160,6 +162,16 @@ class World(private val lists: Map<String, Map<String, Obj>> = emptyMap()) {
         else -> Kind.TERMINAL
     }
 
+    /**
+     * The Space, and maybe the tab in it, that [tab] asks to show, as in dense (ShowRequest in its
+     * SpaceStore.swift). Null if it asks for nothing, or for something that has not arrived yet.
+     */
+    fun asked(tab: Tab): Pair<Space, Tab?>? {
+        val names = runCatching { JSONObject(tab.show) }.getOrNull() ?: return null
+        val at = names.optString("surface").ifEmpty { null }?.let { tabs["${tab.ns}/$it"] ?: return null }
+        return spaces["${tab.ns}/${at?.space ?: names.optString("space")}"]?.let { it to at }
+    }
+
     private fun programs(tab: Tab) = session(tab)?.programs.orEmpty()
     fun dot(tab: Tab): String? = urgent(programs(tab).filterNot { it.background }.map { it.dot })
 
@@ -255,6 +267,7 @@ class World(private val lists: Map<String, Map<String, Obj>> = emptyMap()) {
                     s.optJSONObject("terminal")?.optString("den").orEmpty(),
                     s.optJSONObject("web")?.let { Web(it.optString("url"), it.optString("html"), it.optBoolean("navigation")) },
                     s.optJSONObject("ui")?.optString("extension").orEmpty(),
+                    o.getJSONObject("metadata").optJSONObject("annotations")?.optString("dense.mkm.pub/show").orEmpty(),
                 )
             },
             "dens" to { o ->
