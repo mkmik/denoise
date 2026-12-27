@@ -21,6 +21,7 @@ on your machine.
 - Tap, drag and scroll in programs that use the mouse, such as htop.
 - Choose the terminals' font and text size in Settings, and see them change. It
   comes with Inconsolata, and takes any font file.
+- Dictate messages, if you turn that on. What you say stays on the phone.
 - It has a dark theme, and an Acme one for paper lovers. Choose in Settings.
 - It stays connected while you use other apps. A notification says so, and has
   a button to disconnect.
@@ -82,6 +83,17 @@ you unlock the phone, or open denoise.
 "Alert me when a Space needs me" in the menu shows a notification when a
 program needs an answer. That works as long as denoise is connected.
 
+## Dictation
+
+Turn on "Dictate messages" in Settings. denoise then downloads a speech model
+of 508 MB, which needs 1.2 GB of free space while it unpacks. After that, the
+box where you write a message has a microphone. Tap it, speak, and tap it
+again. The text appears in the box, so you can correct it before you send it.
+
+Only the download needs the internet. The phone writes down what you say by
+itself, and sends the sound nowhere. While it does, it needs about 2 GB of
+memory. Turning dictation off deletes the model.
+
 ## Updates
 
 Every push to `main` publishes a release. All releases are signed with the same
@@ -109,3 +121,8 @@ MIT. See [LICENSE](LICENSE). Inconsolata, in `app/src/main/res/font`, has the
 [SIL Open Font License](app/src/main/assets/inconsolata-license.txt). So does `symbols` there, which has
 some characters of Noto Sans Symbols 2, made to fit a terminal's cell
 ([license](app/src/main/assets/symbols-license.txt)).
+
+Dictation uses [sherpa-onnx](https://github.com/k2-fsa/sherpa-onnx) (Apache 2.0).
+Its speech model, [Ribbon 1](https://huggingface.co/OpenWhispr/ribbon-1) by
+OpenWhispr, is under the AGPL 3.0. It is made from NVIDIA's Parakeet TDT 0.6B v3
+(CC BY 4.0). It isn't part of denoise: the phone downloads it from Hugging Face.

@@ -187,6 +187,7 @@ class Model(private val context: Context) {
     val visible = MutableStateFlow(false)
 
     val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
+    val dictation = Dictation(context, scope)
     val terminals = Terminals(scope, { theme.terminal }, { face })
 
     /** In the order in which the user added them. */

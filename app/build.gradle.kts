@@ -49,6 +49,10 @@ dependencies {
     implementation("androidx.activity:activity-compose:1.13.1")
     implementation("org.connectbot.sshlib:sshlib:0.6.16")
     implementation("com.squareup.okhttp3:okhttp:5.5.1")
+    // Runs the speech model for dictation.
+    implementation("com.k2fsa:sherpa-onnx-static-link-onnxruntime:2.0.4@aar")
+    // Unpacks it.
+    implementation("org.apache.commons:commons-compress:1.28.0")
     testImplementation("junit:junit:4.13.2")
     // Android has org.json, but unit tests on the JVM only get stubs of it.
     testImplementation("org.json:json:20261213")
