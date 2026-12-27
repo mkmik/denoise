@@ -1,8 +1,10 @@
 package pub.mkm.denoise
 
+import android.Manifest
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
+import android.content.pm.PackageManager
 import android.text.InputType
 import android.view.KeyEvent
 import android.view.View
@@ -11,6 +13,8 @@ import android.view.inputmethod.BaseInputConnection
 import android.view.inputmethod.EditorInfo
 import android.view.inputmethod.InputMethodManager
 import androidx.activity.compose.BackHandler
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
@@ -38,6 +42,7 @@ import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -48,6 +53,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.MutableState
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
@@ -75,6 +81,7 @@ import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.PointerInputScope
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.keepScreenOn
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
@@ -84,10 +91,13 @@ import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.onLongClick
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -120,7 +130,7 @@ fun TerminalTab(model: Model, connection: Connection, on: Link.On?, world: World
     val interactive = model.interacts(connection.id, tab.id)
     val ours = interactive && !screen.taken
     var composing by rememberSaveable { mutableStateOf(false) }
-    var message by rememberSaveable { mutableStateOf("") }
+    val message = rememberSaveable(stateSaver = TextFieldValue.Saver) { mutableStateOf(TextFieldValue()) }
     var room by remember { mutableStateOf(IntSize.Zero) }
     val density = LocalDensity.current
     val textSize = with(density) { model.font.sp.toPx() }
@@ -275,10 +285,10 @@ fun TerminalTab(model: Model, connection: Connection, on: Link.On?, world: World
                             }
                         },
                     )
-                    if (interactive && composing) MessageBox(message, { message = it }, messageFocus, screen.attached) {
-                        if (message.isNotEmpty()) keys.paste(message)
+                    if (interactive && composing) MessageBox(message, model.dictation, here, messageFocus, screen.attached) {
+                        if (message.value.text.isNotEmpty()) keys.paste(message.value.text)
                         keys.press(Vt.Key.ENTER)
-                        message = ""
+                        message.value = TextFieldValue()
                     }
                 }
             }
@@ -541,28 +551,64 @@ private fun CopyDialog(text: String, onDone: () -> Unit) {
     )
 }
 
-/** Where you write or dictate a longer message, with the keyboard's corrections, before it goes to the terminal. */
+/**
+ * Where you write or dictate a longer message, with the keyboard's corrections, before it goes to
+ * the terminal. The microphone goes off when the user is no longer [here], or closes the box.
+ */
 @Composable
-private fun MessageBox(text: String, onText: (String) -> Unit, focus: FocusRequester, enabled: Boolean, onSend: () -> Unit) {
+private fun MessageBox(message: MutableState<TextFieldValue>, dictation: Dictation, here: Boolean, focus: FocusRequester, enabled: Boolean, onSend: () -> Unit) {
+    val busy = dictation.into === message
+    val listening = busy && dictation.listening
+    // Not on coming back: Android's question about the microphone may have been in front.
+    DisposableEffect(here) { onDispose { if (here) dictation.stop(message) } }
+    val ask = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) {
+        if (it) dictation.listen(message) else dictation.problem = "Android doesn't let denoise use the microphone. You can change that in Android's settings."
+    }
+    val context = LocalContext.current
+    val status = when {
+        listening -> "Listening…"
+        busy -> "Writing it down…"
+        else -> dictation.problem
+    }
     val colors = MaterialTheme.colorScheme
     val style = MaterialTheme.typography.bodyLarge
     Surface(Modifier.fillMaxWidth(), RoundedCornerShape(12.dp), colors.surfaceContainerHighest, border = BorderStroke(1.dp, colors.outline)) {
-        Row(verticalAlignment = Alignment.Bottom) {
-            BasicTextField(
-                value = text,
-                onValueChange = onText,
-                modifier = Modifier.weight(1f).padding(12.dp).focusRequester(focus),
-                textStyle = style.copy(color = colors.onSurface),
-                maxLines = 6,
-                cursorBrush = SolidColor(colors.primary),
-                decorationBox = { field ->
-                    Box {
-                        if (text.isEmpty()) Text("Message", color = colors.onSurfaceVariant, maxLines = 1, style = style)
-                        field()
-                    }
-                },
+        Column(if (listening) Modifier.keepScreenOn() else Modifier) {
+            if (status.isNotEmpty()) Text(
+                status, Modifier.padding(start = 12.dp, top = 8.dp, end = 12.dp).semantics { liveRegion = LiveRegionMode.Polite },
+                colors.onSurfaceVariant, style = MaterialTheme.typography.bodySmall,
             )
-            IconButton(onSend, enabled = enabled) { Icon(painterResource(R.drawable.send), "Send") }
+            Row(verticalAlignment = Alignment.Bottom) {
+                BasicTextField(
+                    value = message.value,
+                    onValueChange = {
+                        message.value = it
+                        dictation.problem = ""
+                    },
+                    modifier = Modifier.weight(1f).padding(12.dp).focusRequester(focus),
+                    textStyle = style.copy(color = colors.onSurface),
+                    maxLines = 6,
+                    cursorBrush = SolidColor(colors.primary),
+                    decorationBox = { field ->
+                        Box {
+                            if (message.value.text.isEmpty()) Text("Message", color = colors.onSurfaceVariant, maxLines = 1, style = style)
+                            field()
+                        }
+                    },
+                )
+                if (dictation.voice == Dictation.Voice.Ready) IconButton({
+                    when {
+                        listening -> dictation.stop(message)
+                        context.checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED -> dictation.listen(message)
+                        else -> ask.launch(Manifest.permission.RECORD_AUDIO)
+                    }
+                }, enabled = listening || dictation.into == null) {
+                    if (busy && !listening) CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp)
+                    else Icon(painterResource(if (listening) R.drawable.stop else R.drawable.mic), if (listening) "Stop dictating" else "Dictate")
+                }
+                // Not before the text is there.
+                IconButton(onSend, enabled = enabled && !busy) { Icon(painterResource(R.drawable.send), "Send") }
+            }
         }
     }
 }

@@ -68,6 +68,8 @@ Each terminal keeps its mode, also when denoise is closed. A terminal starts in 
 
 While you interact, the rest of the bar has keys that a phone lacks, such as Ctrl, Esc and Tab, as many as fit. A button with three dots opens a panel with the others, over the terminal. It stays open until you close it, so that you can press several. "Choose keys for the bar" in it lets you tap a place in the bar, and then the key you want there. The key that was there takes the other one's place. Two buttons are at the right end of the bar. One opens and closes the keyboard. Nothing else opens it, so that you can tap what a program shows. The other opens a box where you write or dictate a longer message before sending it, because typing directly into a terminal works badly with autocorrect. The bar always has the same height, and the box starts with one line and grows over the terminal, so neither changes the terminal's size. The part with the cursor moves up to stay in view. Pinching changes the text size. Tapping a link offers to open it. Programs that use the mouse get the rest, while you interact: a tap is a click, a tap with two fingers is a click with the right button, and holding a finger still before moving it is a drag. Moving it at once turns the wheel, or scrolls back. Holding a finger on a terminal and lifting it shows its text in a box, where you select and copy it as in other apps. The box has what is on the screen, so scroll there first.
 
+**Dictation.** It is off until you turn it on in Settings. That downloads a speech model, and shows how far it is. If the download stops, turning it on again goes on from there. Then the box for messages has a microphone. Tap it, speak, and tap it again: the text goes where the cursor is. denoise doesn't send it, because the model makes mistakes, so you can correct it first. The microphone also goes off when you close the box, look at another tab or leave the app, and after 5 minutes. What you said until then is still written down. Turning dictation off deletes the model.
+
 **Text.** Settings shows the font of the terminals and the size of the letters. Tapping one closes the settings and goes to the terminal that you interacted with last, with a slider and the fonts over the top of the screen. The terminal changes while the slider moves. A box next to it takes any size, such as 11.25. When there is no terminal to go to, the slider comes with a few lines of its own. The fonts are Android's own, Inconsolata, which comes with denoise, and one from a file on the phone. Android has no fonts that you install for all apps. What a font lacks comes from Android's.
 
 **Staying connected.** denoise stays connected while you use other apps or lock the phone. A permanent notification says so, and has a button to disconnect. After that, the last tree seen stays, with a button to connect again.
@@ -162,6 +164,15 @@ den's snapshots leave out the default colors and the palette, so the phone doesn
 - **Panels** are drawn by an Extension, such as dowt. denoise connects to the Extension's socket and speaks the same A2UI messages as dense. It knows all components of A2UI's basic catalog and dense's own, and says so where it meets another. Pictures, sound and video are a button that opens them. Commands that only make sense in dense's window don't work.
 - **Web tabs** open in Android's own web view. A public page loads straight from the phone. A page on the Mac's `localhost`, or a file there, is fetched through SSH. That only works for reading: forms and WebSockets don't work, because Android doesn't let an app see what a page sends. Opening a port on the phone would solve it, but any other app on the phone could use that port too.
 
+### Dictation
+
+The speech model is Ribbon 1 by OpenWhispr. It is NVIDIA's Parakeet TDT 0.6B v3, trained further on spoken code, commands and technical names. sherpa-onnx runs it on the phone.
+
+- The model comes from Hugging Face, always the same version. denoise checks its SHA-256 before using it.
+- It is loaded while you speak and freed after each dictation, because it takes almost 2 GB of memory.
+- It needs more memory the longer the sound is. So denoise cuts the sound into parts of at most 30 seconds, where it is quiet.
+- The model is under the AGPL, and denoise under the MIT license. So the app doesn't contain it: the phone downloads it. The normal Parakeet is under CC BY 4.0 and works in the same way, but knows fewer technical words.
+
 ### Alerts
 
 denoise makes them itself, from what dennet says over the connection it keeps open. So there are none while it is not connected.
@@ -186,6 +197,7 @@ The phone's key opens a shell on your Mac. Whoever can use it can do anything yo
 - You can make a key that asks for your fingerprint or screen lock. Android fixes that when it makes the key. An unlock lasts 60 seconds, and unlocking the phone counts, too. A connection that drops later stays down until the next unlock. The notification says so. denoise only asks when something answers at the machine's address. Otherwise one that is switched off would make it ask again and again.
 - A new key gets the options of the old one's line in `authorized_keys`, such as `from="…"`, so moving to it never allows more than before.
 - To sshd, asking about a key that it doesn't know is a failed login, and newer versions turn away whoever has a few of those. So denoise looks in the file first, and doesn't repeat a question by itself within a minute.
+- The microphone is only on while the box says "Listening…". The sound is never saved, and doesn't leave the phone.
 - Host keys are checked, as described above.
 - Terminal output is untrusted. A link opens only after a tap and a question that shows the whole address, and only if it is a web or mail address. Programs can't read the clipboard.
 - A web page from the internet can't reach the Mac through denoise. Only a tab whose page is on the Mac can.
@@ -200,6 +212,7 @@ The phone's key opens a shell on your Mac. Whoever can use it can do anything yo
 | SSH | ConnectBot's `cbssh` | Kotlin, active, Apache 2.0. See the gap below |
 | HTTP | OkHttp over an SSH channel | It accepts custom sockets, and speaks HTTP/2 without TLS, as dennet does |
 | Web tabs | Android's WebView | It is there already |
+| Dictation | Ribbon 1, a Parakeet model, with sherpa-onnx | Runs on the phone and knows technical words |
 | Build | GitHub Actions makes the APK | No Android SDK needed on the Mac, as in `android-speech-lab` |
 
 **Android version:** 17 (API 37) or later. Nothing older is supported, so there is no compatibility code. Android 17 asks the user before an app may connect to the local Wi-Fi network. Its documentation says VPNs such as Tailscale are exempt. denoise offers to ask for that permission when it can't reach the Mac.
@@ -216,7 +229,7 @@ The phone's key opens a shell on your Mac. Whoever can use it can do anything yo
 
 **M3: other machines.** Built. Hosts, through `ssh -W` on the Mac. *Done when a Host's terminal opens on the phone.*
 
-**After that.** Built: new tabs and new Spaces, alerts, Extension panels, web tabs, copying text from a terminal, themes, several connections, several SSH keys, the quick switch and the filter.
+**After that.** Built: new tabs and new Spaces, alerts, Extension panels, web tabs, dictation, copying text from a terminal, themes, several connections, several SSH keys, the quick switch and the filter.
 
 "Built" means that the code is there and tested without a phone. It becomes "Done" when it has worked on a real phone.
 
