@@ -37,7 +37,7 @@ class DictationTest {
     @Test
     fun unpacksOnlyTheModel() = runBlocking {
         val dir = File(temp.root, "voice")
-        unpack(archive(VOICE_FILES.map { "model/$it" } + "../../evil" + "model/bpe.vocab"), dir)
+        unpack(archive(VOICE_FILES.map { "model/$it" } + "../../evil" + "model/bpe.vocab"), dir, VOICE_FILES)
         assertEquals(VOICE_FILES, dir.list()!!.toSet())
         for (name in VOICE_FILES) assertEquals("model/$name", File(dir, name).readText())
     }
@@ -45,7 +45,7 @@ class DictationTest {
     @Test
     fun keepsNoHalfModel() {
         val dir = File(temp.root, "voice")
-        assertThrows(IOException::class.java) { runBlocking { unpack(archive(VOICE_FILES.drop(1)), dir) } }
+        assertThrows(IOException::class.java) { runBlocking { unpack(archive(VOICE_FILES.drop(1)), dir, VOICE_FILES) } }
         assertFalse(dir.exists())
         assertFalse(File(temp.root, "voice.new").exists())
     }
@@ -76,6 +76,16 @@ class DictationTest {
         val part = temp.newFile().also { it.writeText("01") }
         fetch(server(false), "http://x/", 10, part) {}
         assertEquals("0123456789", part.readText())
+    }
+
+    @Test
+    fun modelsDontMix() {
+        // The app had only Ribbon before, in this folder.
+        assertEquals("voice", Speech.RIBBON.folder)
+        assertEquals(Speech.entries.size, Speech.entries.map { it.folder }.toSet().size)
+        assertEquals(Speech.PARAKEET_2, Speech.of("PARAKEET_2"))
+        assertEquals(Speech.RIBBON, Speech.of(null))
+        assertEquals(Speech.RIBBON, Speech.of("gone"))
     }
 
     /** Loud, but [quiet] in some places. */

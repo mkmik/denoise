@@ -54,6 +54,7 @@ fun SettingsScreen(model: Model, all: List<Seen>, edit: (Connection?) -> Unit, o
             }
             Header("Dictation")
             DictationRow(model.dictation)
+            Column(Modifier.selectableGroup()) { for (speech in Speech.entries) SpeechRow(model.dictation, speech) }
             Header("Theme")
             Column(Modifier.selectableGroup()) {
                 for (theme in Theme.entries) Row(
@@ -73,13 +74,13 @@ fun SettingsScreen(model: Model, all: List<Seen>, edit: (Connection?) -> Unit, o
 private fun DictationRow(dictation: Dictation) {
     val voice = dictation.voice
     val on = voice !is Dictation.Voice.Off
-    val size = Dictation.SIZE / 1_000_000
+    val size = dictation.chosen.size / 1_000_000
     val about = when (voice) {
         is Dictation.Voice.Off -> "Adds a microphone to the box for messages. What you say stays on the phone. " +
-            if (voice.part > 0) "The download stopped at ${voice.part / 1_000_000} of $size MB. Switch it on to go on." else "Downloads a speech model of $size MB."
+            if (voice.part > 0) "The download stopped at ${voice.part / 1_000_000} of $size MB. Switch it on to go on." else "Downloads the speech model below, of $size MB."
         is Dictation.Voice.Loading -> "Downloading: ${voice.done / 1_000_000} of $size MB"
         Dictation.Voice.Unpacking -> "Unpacking. This can take a few minutes."
-        Dictation.Voice.Ready -> "Uses Ribbon 1 by OpenWhispr, a speech model that knows technical words. Switching it off deletes the model."
+        Dictation.Voice.Ready -> "Uses ${dictation.chosen.label}. You can choose another below, and this one stays on the phone. Switching dictation off deletes it."
     }
     Row(
         Modifier.fillMaxWidth().toggleable(on, role = Role.Switch, onValueChange = dictation::switch).heightIn(min = 56.dp).padding(horizontal = 16.dp, vertical = 4.dp),
@@ -91,6 +92,22 @@ private fun DictationRow(dictation: Dictation) {
             Text(about, color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodySmall)
         }
         Switch(on, null)
+    }
+}
+
+@Composable
+private fun SpeechRow(dictation: Dictation, speech: Speech) {
+    val chosen = speech == dictation.chosen
+    val here = if (dictation.voice(speech) == Dictation.Voice.Ready) "Downloaded." else "${speech.size / 1_000_000} MB."
+    Row(
+        Modifier.fillMaxWidth().selectable(chosen, role = Role.RadioButton) { dictation.choose(speech) }.heightIn(min = 56.dp).padding(horizontal = 16.dp, vertical = 4.dp),
+        Arrangement.spacedBy(12.dp), Alignment.CenterVertically,
+    ) {
+        RadioButton(chosen, null)
+        Column(Modifier.weight(1f)) {
+            Text(speech.label, style = MaterialTheme.typography.bodyLarge)
+            Text("${speech.about} $here", color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodySmall)
+        }
     }
 }
 

@@ -2,16 +2,19 @@ package pub.mkm.denoise
 
 import android.annotation.SuppressLint
 import android.content.Context
+import android.content.SharedPreferences
 import android.media.AudioFormat
 import android.media.AudioRecord
 import android.media.MediaRecorder
 import android.util.Log
 import androidx.compose.runtime.MutableState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.input.TextFieldValue
+import androidx.core.content.edit
 import com.k2fsa.sherpa.onnx.OfflineModelConfig
 import com.k2fsa.sherpa.onnx.OfflineRecognizer
 import com.k2fsa.sherpa.onnx.OfflineRecognizerConfig
@@ -44,9 +47,10 @@ import org.apache.commons.compress.compressors.bzip2.BZip2CompressorInputStream
 
 /**
  * Writes down what the user says, on the phone itself. It needs a speech model, which it downloads
- * when the user switches dictation on. Having the model is what "on" means, so nothing else is saved.
+ * when the user switches dictation on. Having the [chosen] model is what "on" means, so only the
+ * choice is saved. Models that were chosen before stay, so going back to one is quick.
  */
-class Dictation(context: Context, private val scope: CoroutineScope) {
+class Dictation(context: Context, private val scope: CoroutineScope, private val prefs: SharedPreferences) {
     sealed interface Voice {
         /** With a [part] of the model, in bytes, when the download stopped. */
         data class Off(val part: Long) : Voice
@@ -55,58 +59,89 @@ class Dictation(context: Context, private val scope: CoroutineScope) {
         data object Ready : Voice
     }
 
-    private val dir = File(context.filesDir, "voice")
-    private val part = File(context.filesDir, "voice.part")
+    private val home = context.filesDir
     private val http by lazy { OkHttpClient() }
 
-    var voice by mutableStateOf(if (dir.exists()) Voice.Ready else Voice.Off(part.length()))
+    private val Speech.dir get() = File(home, folder)
+    private val Speech.part get() = File(home, "$folder.part")
+
+    private val voices = mutableStateMapOf<Speech, Voice>().also { all ->
+        for (speech in Speech.entries) all[speech] = if (speech.dir.exists()) Voice.Ready else Voice.Off(speech.part.length())
+    }
+
+    fun voice(speech: Speech): Voice = voices.getValue(speech)
+
+    /** The model that writes. */
+    var chosen by mutableStateOf(Speech.of(prefs.getString(SPEECH, null)))
         private set
+    val voice get() = voice(chosen)
 
     /** Why there is no model, or empty. */
     var trouble by mutableStateOf("")
         private set
     private var download: Job? = null
 
+    /** Downloads the [chosen] model, or deletes it. */
     fun switch(on: Boolean) {
-        val before = download
-        download = scope.launch {
-            before?.cancelAndJoin()
-            if (on) install() else {
+        val speech = chosen
+        instead {
+            if (on) install(speech) else {
                 // It may still be reading the model.
                 dictating?.join()
                 withContext(Dispatchers.IO) {
-                    dir.deleteRecursively()
-                    part.delete()
+                    speech.dir.deleteRecursively()
+                    speech.part.delete()
                 }
-                trouble = ""
-                voice = Voice.Off(0)
+                voices[speech] = Voice.Off(0)
             }
         }
     }
 
-    private suspend fun install() {
-        if (voice == Voice.Ready) return
+    /** Writes with [speech] from the next dictation on. Downloads it if dictation is on. */
+    fun choose(speech: Speech) {
+        if (speech == chosen) return
+        val on = voice !is Voice.Off
+        chosen = speech
+        prefs.edit { putString(SPEECH, speech.name) }
+        instead { if (on) install(speech) }
+    }
+
+    /** Does [work] once the download before it has stopped. */
+    private fun instead(work: suspend () -> Unit) {
+        val before = download
         trouble = ""
-        voice = Voice.Loading(part.length())
+        download = scope.launch {
+            // Also when this one is stopped, too. Otherwise the next one could write to the same file.
+            withContext(NonCancellable) { before?.cancelAndJoin() }
+            work()
+        }
+    }
+
+    private suspend fun install(speech: Speech) {
+        if (voice(speech) == Voice.Ready) return
+        val part = speech.part
+        trouble = ""
+        voices[speech] = Voice.Loading(part.length())
         try {
             withContext(Dispatchers.IO) {
-                if (dir.parentFile!!.usableSpace + part.length() < ROOM) throw IOException("The phone needs ${ROOM / 100_000_000 / 10.0} GB of free space")
-                fetch(http, URL, SIZE, part) { voice = Voice.Loading(it) }
-                voice = Voice.Unpacking
-                if (sha256(part) != SHA256) {
+                if (home.usableSpace + part.length() < ROOM) throw IOException("The phone needs ${ROOM / 100_000_000 / 10.0} GB of free space")
+                fetch(http, speech.url, speech.size, part) { voices[speech] = Voice.Loading(it) }
+                voices[speech] = Voice.Unpacking
+                if (sha256(part) != speech.sha256) {
                     part.delete()
                     throw IOException("The file is damaged")
                 }
-                unpack(part, dir)
+                unpack(part, speech.dir, speech.files)
                 part.delete()
             }
-            voice = Voice.Ready
+            voices[speech] = Voice.Ready
         } catch (e: CancellationException) {
+            voices[speech] = if (speech.dir.exists()) Voice.Ready else Voice.Off(part.length())
             throw e
         } catch (e: Exception) {
             Log.w(TAG, "voice", e)
             trouble = "That didn't work. (${e.message})"
-            voice = Voice.Off(part.length())
+            voices[speech] = Voice.Off(part.length())
         }
     }
 
@@ -181,8 +216,9 @@ class Dictation(context: Context, private val scope: CoroutineScope) {
      * complete. But it is fast, so it writes the current phrase again and again, as a [guess].
      */
     private suspend fun hear(settle: (String) -> Unit) = supervisorScope {
-        // Takes a while, so it starts while the user speaks. It isn't kept, because it takes almost 2 GB of memory.
-        val loading = async(Dispatchers.Default) { recognizer() }
+        // Takes a while, so it starts while the user speaks. It isn't kept, because it can take almost 2 GB of memory.
+        val dir = chosen.dir
+        val loading = async(Dispatchers.Default) { recognizer(dir) }
         try {
             val sound = FloatArray(LONGEST)
             val heard = AtomicInteger()
@@ -216,13 +252,14 @@ class Dictation(context: Context, private val scope: CoroutineScope) {
         }
     }
 
-    private fun recognizer(): OfflineRecognizer {
+    private fun recognizer(dir: File): OfflineRecognizer {
         fun file(name: String) = File(dir, name).path
+        val provider = if (File(dir, CONFIG).exists()) "cpu:${file(CONFIG)}" else "cpu"
         return OfflineRecognizer(
             config = OfflineRecognizerConfig(
                 modelConfig = OfflineModelConfig(
                     transducer = OfflineTransducerModelConfig(file(ENCODER), file(DECODER), file(JOINER)),
-                    tokens = file(TOKENS), modelType = "nemo_transducer", numThreads = 4,
+                    tokens = file(TOKENS), modelType = "nemo_transducer", numThreads = 4, provider = provider,
                 ),
             ),
         )
@@ -266,13 +303,7 @@ class Dictation(context: Context, private val scope: CoroutineScope) {
     }
 
     companion object {
-        /**
-         * Ribbon 1 by OpenWhispr: NVIDIA's Parakeet TDT 0.6B v3, trained further on spoken code,
-         * commands and technical names. It is under the AGPL, so it isn't part of the app.
-         */
-        private const val URL = "https://huggingface.co/OpenWhispr/ribbon-1/resolve/54e728bc1eaa755c71c825240fd751088f534d08/onnx/sherpa-onnx-ribbon-1-int8.tar.bz2"
-        private const val SHA256 = "fddc7856f0d0bba14ce162963c0cb56001d0f1358c6fb56eb475161bf5e1c39c"
-        const val SIZE = 508_471_871L
+        private const val SPEECH = "speech"
 
         /** What the download and the unpacked model take together. */
         private const val ROOM = 1_200_000_000L
@@ -288,10 +319,49 @@ class Dictation(context: Context, private val scope: CoroutineScope) {
     }
 }
 
+/**
+ * The speech models to choose from, as sherpa-onnx archives with [files] in them. They aren't
+ * part of the app, because they are big, and Ribbon is under the AGPL. [size] is in bytes.
+ */
+enum class Speech(
+    val label: String, val about: String, val folder: String, val url: String, val size: Long, val sha256: String, val files: Set<String> = VOICE_FILES,
+) {
+    /** NVIDIA's Parakeet TDT 0.6B v3, trained further on spoken code, commands and technical names. */
+    RIBBON(
+        "Ribbon 1", "By OpenWhispr. Made from Parakeet v3, and knows more technical words.", "voice",
+        "https://huggingface.co/OpenWhispr/ribbon-1/resolve/54e728bc1eaa755c71c825240fd751088f534d08/onnx/sherpa-onnx-ribbon-1-int8.tar.bz2",
+        508_471_871, "fddc7856f0d0bba14ce162963c0cb56001d0f1358c6fb56eb475161bf5e1c39c",
+    ),
+
+    /**
+     * The encoders of these two have the weights in a file of their own, and come with settings for
+     * less memory. The addresses have no version. If they put another file there, the checksum here
+     * has to change, too.
+     */
+    PARAKEET_2(
+        "Parakeet TDT 0.6B v2", "By NVIDIA. Only knows English, but better than v3.", "voice-parakeet-2",
+        "https://github.com/k2-fsa/sherpa-onnx/releases/download/asr-models/sherpa-onnx-nemo-parakeet-tdt-0.6b-v2-int8.tar.bz2",
+        482_423_982, "32138e576b4f074155bb3c51f3a7c242c741948b5fce2c6e670cfbf43ccd4775",
+        VOICE_FILES + WEIGHTS + CONFIG,
+    ),
+    PARAKEET_3(
+        "Parakeet TDT 0.6B v3", "By NVIDIA. Knows 25 European languages.", "voice-parakeet-3",
+        "https://github.com/k2-fsa/sherpa-onnx/releases/download/asr-models/sherpa-onnx-nemo-parakeet-tdt-0.6b-v3-int8.tar.bz2",
+        488_140_948, "45894326b0394a80b928be7f80dad937e94275acd0ebbd8de356c95f4d539f9d",
+        VOICE_FILES + WEIGHTS + CONFIG,
+    );
+
+    companion object {
+        fun of(name: String?) = entries.find { it.name == name } ?: RIBBON
+    }
+}
+
 private const val ENCODER = "encoder.int8.onnx"
 private const val DECODER = "decoder.int8.onnx"
 private const val JOINER = "joiner.int8.onnx"
 private const val TOKENS = "tokens.txt"
+private const val WEIGHTS = "encoder.int8.weights"
+private const val CONFIG = "ort.config"
 internal val VOICE_FILES = setOf(ENCODER, DECODER, JOINER, TOKENS)
 
 /** Downloads [url], which has [size] bytes, to [part]. Goes on where it stopped the last time. */
@@ -330,8 +400,8 @@ internal fun sha256(file: File): String {
     return digest.digest().joinToString("") { "%02x".format(it) }
 }
 
-/** Unpacks the model's files from [archive] into [dir], which is there only once it is complete. */
-internal suspend fun unpack(archive: File, dir: File) {
+/** Unpacks the model's [files] from [archive] into [dir], which is there only once it is complete. */
+internal suspend fun unpack(archive: File, dir: File, files: Set<String>) {
     val new = File(dir.path + ".new")
     new.deleteRecursively()
     try {
@@ -340,7 +410,7 @@ internal suspend fun unpack(archive: File, dir: File) {
             val buffer = ByteArray(1 shl 16)
             while (true) {
                 val name = (tar.nextEntry ?: break).name.substringAfterLast('/')
-                if (name in VOICE_FILES) File(new, name).outputStream().use { out ->
+                if (name in files) File(new, name).outputStream().use { out ->
                     while (true) {
                         currentCoroutineContext().ensureActive()
                         val n = tar.read(buffer)
@@ -350,7 +420,7 @@ internal suspend fun unpack(archive: File, dir: File) {
                 }
             }
         }
-        if (new.list().orEmpty().toSet() != VOICE_FILES) throw IOException("Files are missing")
+        if (new.list().orEmpty().toSet() != files) throw IOException("Files are missing")
         if (!new.renameTo(dir)) throw IOException("Can't keep the files")
     } finally {
         new.deleteRecursively()
