@@ -86,7 +86,7 @@ program needs an answer. That works as long as denoise is connected.
 ## Dictation
 
 Turn on "Dictate messages" in Settings. denoise then downloads a speech model
-of 508 MB, which needs 1.2 GB of free space while it unpacks. After that, the
+of about 500 MB, which needs 1.2 GB of free space while it unpacks. After that, the
 box where you write a message has a microphone. Tap it, speak, and tap it
 again.
 
@@ -95,8 +95,14 @@ and can still change. When you pause, they become part of the message. Then you
 can correct them, also while you go on speaking.
 
 Only the download needs the internet. The phone writes down what you say by
-itself, and sends the sound nowhere. While it does, it needs about 2 GB of
-memory. Turning dictation off deletes the model.
+itself, and sends the sound nowhere. While it does, it needs up to 2 GB of
+memory. Turning dictation off deletes the model that it uses.
+
+Under the switch you choose the model. Ribbon 1 knows more technical words.
+Parakeet TDT 0.6B v2 only knows English. Parakeet TDT 0.6B v3 knows 25 European
+languages, but is less good at English. Each is downloaded when you first choose
+it, and stays on the phone when you choose another. So you can go back and forth
+to compare them.
 
 ## Updates
 
@@ -127,6 +133,7 @@ some characters of Noto Sans Symbols 2, made to fit a terminal's cell
 ([license](app/src/main/assets/symbols-license.txt)).
 
 Dictation uses [sherpa-onnx](https://github.com/k2-fsa/sherpa-onnx) (Apache 2.0).
-Its speech model, [Ribbon 1](https://huggingface.co/OpenWhispr/ribbon-1) by
-OpenWhispr, is under the AGPL 3.0. It is made from NVIDIA's Parakeet TDT 0.6B v3
-(CC BY 4.0). It isn't part of denoise: the phone downloads it from Hugging Face.
+Its speech models aren't part of denoise: the phone downloads them.
+[Ribbon 1](https://huggingface.co/OpenWhispr/ribbon-1) by OpenWhispr is under the
+AGPL 3.0. NVIDIA's Parakeet TDT 0.6B [v2](https://huggingface.co/nvidia/parakeet-tdt-0.6b-v2)
+and [v3](https://huggingface.co/nvidia/parakeet-tdt-0.6b-v3) are under CC BY 4.0.
