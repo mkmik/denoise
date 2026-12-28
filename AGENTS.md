@@ -14,3 +14,13 @@ This is about scripts, and about commands that tests start:
 - Run the tests on the system you have. If you couldn't try the other one, say so.
 
 How to build and run the tests is in [README.md](README.md#build).
+
+## Commit messages are the changelog
+
+The app's page "What's New" shows every commit that starts with `feat:` or `fix:`.
+There is no other changelog. So write those for the people who use the app:
+
+- The first line says what is new or fixed, in plain words.
+- The body, if any, says what they notice and how to use it. Keep it short.
+- For what users don't notice, start with `refactor:`, `docs:`, `test:`, `ci:` or `chore:`.
+  That includes fixes to something that isn't on `main` yet.

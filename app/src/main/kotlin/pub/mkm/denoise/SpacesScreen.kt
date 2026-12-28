@@ -217,7 +217,7 @@ private fun lines(all: List<Seen>, several: Boolean, folds: Folds, filter: ((See
 @Composable
 fun SpacesScreen(
     model: Model, all: List<Seen>, place: LazyListState, last: String?, seek: () -> Boolean,
-    unlock: () -> Unit, setAlerts: (Boolean) -> Unit, settings: () -> Unit, details: (Connection) -> Unit, open: (Connection, Space, Tab?) -> Unit,
+    unlock: () -> Unit, setAlerts: (Boolean) -> Unit, settings: () -> Unit, news: () -> Unit, details: (Connection) -> Unit, open: (Connection, Space, Tab?) -> Unit,
     jump: (Connection, Space) -> Unit,
 ) {
     val shown = all.filter { it.connection.saved.on }
@@ -250,6 +250,7 @@ fun SpacesScreen(
                     only?.let { "New Space…" to { asking = it.connection } },
                     (if (model.alerts) "Stop alerts" else "Alert me when a Space needs me") to { setAlerts(!model.alerts) },
                     "Settings" to settings,
+                    "What's New" to news,
                     if (shown.any { it.link != Link.Off }) "Disconnect" to model::pause else "Connect" to model::connect,
                 ).toTypedArray(),
             )

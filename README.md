@@ -23,6 +23,7 @@ on your machine.
 - Choose the terminals' font and text size in Settings, and see them change. It
   comes with Inconsolata, and takes any font file.
 - Dictate messages, if you turn that on. What you say stays on the phone.
+- "What's New" in the menu shows the features and fixes since you last looked there.
 - It has a dark theme, and an Acme one for paper lovers. Choose in Settings.
 - It stays connected while you use other apps. A notification says so, and has
   a button to disconnect.
