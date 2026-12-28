@@ -55,6 +55,7 @@ enum class SpecialKey(val label: String, val spoken: String, private val key: In
     ALT("Alt", "Alt", mods = Vt.Key.ALT),
     PASTE("Paste", "Paste"),
     IMAGE("Image", "Send an image"),
+    READ("Read", "Read aloud"),
     SLASH("/", "Slash"),
     PIPE("|", "Pipe"),
     TILDE("~", "Tilde"),
@@ -64,8 +65,12 @@ enum class SpecialKey(val label: String, val spoken: String, private val key: In
     HOME("Home", "Home", Vt.Key.HOME),
     END("End", "End", Vt.Key.END);
 
-    /** Whether it stays down until the next key, or null for keys that never do. */
-    fun held(keys: Keys): Boolean? = if (this == CTRL || this == ALT) keys.held and mods != 0 else null
+    /** Whether it is down: until the next key, or while denoise reads. Null for keys that never stay down. */
+    fun held(keys: Keys): Boolean? = when (this) {
+        CTRL, ALT -> keys.held and mods != 0
+        READ -> keys.reading
+        else -> null
+    }
 
     fun press(keys: Keys, context: Context) {
         when (this) {
@@ -77,6 +82,7 @@ enum class SpecialKey(val label: String, val spoken: String, private val key: In
                 else keys.paste(it.coerceToText(context).toString())
             }
             IMAGE -> keys.pick()
+            READ -> keys.readAloud()
             SLASH, PIPE, TILDE, DASH -> keys.type(label)
             else -> keys.press(key, mods)
         }
@@ -131,10 +137,14 @@ fun InputBar(
             BarButton(R.drawable.more, "More keys", more, Modifier.width(40.dp), onMore)
             BarButton(R.drawable.message, "Write a message", composing, Modifier.width(44.dp), onMessage)
             BarButton(R.drawable.keyboard, "Keyboard", keyboardOpen, Modifier.width(44.dp), onKeyboard)
-        } else Text(
-            "Watching, at its own size", Modifier.weight(1f).padding(horizontal = 8.dp), MaterialTheme.colorScheme.onSurfaceVariant,
-            style = MaterialTheme.typography.bodyMedium, maxLines = 1, overflow = TextOverflow.Ellipsis,
-        )
+        } else {
+            Text(
+                "Watching, at its own size", Modifier.weight(1f).padding(horizontal = 8.dp), MaterialTheme.colorScheme.onSurfaceVariant,
+                style = MaterialTheme.typography.bodyMedium, maxLines = 1, overflow = TextOverflow.Ellipsis,
+            )
+            val reading = keys.reading
+            BarButton(if (reading) R.drawable.stop else R.drawable.speaker, if (reading) "Stop reading" else "Read aloud", reading, Modifier.width(44.dp), keys::readAloud)
+        }
     }
 }
 
@@ -205,7 +215,9 @@ fun KeyPanel(
 
 /** One key. [filled] makes it stand out, and [chosen] is what a screen reader says of it, or null. */
 @Composable
-private fun KeyCap(key: SpecialKey, enabled: Boolean, filled: Boolean, chosen: Boolean?, border: BorderStroke?, modifier: Modifier, onClick: () -> Unit) {
+private fun KeyCap(key: SpecialKey, connected: Boolean, filled: Boolean, chosen: Boolean?, border: BorderStroke?, modifier: Modifier, onClick: () -> Unit) {
+    // Reading needs no connection, and it must be possible to stop it.
+    val enabled = connected || key == SpecialKey.READ
     val colors = MaterialTheme.colorScheme
     Surface(
         onClick = onClick,

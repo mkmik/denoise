@@ -37,6 +37,11 @@ anywhere.
 It is only on while the box for messages says "Listening…". The sound is never
 saved, and doesn't leave the phone.
 
+## Reading aloud
+
+denoise makes the voice for [reading aloud](../use/read-aloud.md) on the phone. The
+text is not sent anywhere. It never reads by itself.
+
 ## Details about keys that ask
 
 - An unlock lasts 60 seconds. Unlocking the phone counts, too.

@@ -21,6 +21,8 @@ nothing you do reaches the program.
 The text is small, because a Mac is wider than a phone. Pinch to zoom in, and
 drag to move around.
 
+The **loudspeaker** at the right end of the bar [reads the text aloud](read-aloud.md).
+
 Use this when the program looks bad on a narrow screen, or when you don't want
 to touch anything by accident.
 
