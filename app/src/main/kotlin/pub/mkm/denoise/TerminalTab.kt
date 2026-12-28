@@ -258,7 +258,7 @@ fun TerminalTab(model: Model, connection: Connection, on: Link.On?, world: World
         // The padding comes before the size is taken, so that [fit] counts only the cells inside it.
         Box(Modifier.weight(1f).fillMaxWidth().padding(2.dp).onSizeChanged { room = it }) {
             // Always there: Compose crashes when it is taken away while it has the keyboard.
-            AndroidView({ KeyView(it, keys).also { v -> keys.view = v } }, Modifier.size(1.dp))
+            AndroidView({ KeyView(it, keys, model.numberRow).also { v -> keys.view = v } }, Modifier.size(1.dp))
             Picture(model, screen, ours, sizing, { if (interactive) overlayHeight else 0 }, textSize, openUrl) { if (interactive) screen.takeBack() else tapped++ }
             // Over an old picture, says only what is wrong: the new one is on its way.
             val note = when {
@@ -701,8 +701,11 @@ class Keys(private val send: (ByteArray) -> Unit, private val vt: () -> Vt?) {
     }
 }
 
-/** Takes what is typed straight into the terminal. It asks the keyboard not to correct anything. */
-class KeyView(context: Context, private val keys: Keys) : View(context) {
+/**
+ * Takes what is typed straight into the terminal. It asks the keyboard not to correct anything.
+ * [numberRow] says that the field is a visible password, for which keyboards such as Gboard add a row of numbers.
+ */
+class KeyView(context: Context, private val keys: Keys, private val numberRow: Boolean) : View(context) {
     init {
         isFocusable = true
         isFocusableInTouchMode = true
@@ -731,7 +734,9 @@ class KeyView(context: Context, private val keys: Keys) : View(context) {
             return true
         }
     }.also {
-        info.inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_VISIBLE_PASSWORD or InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS
+        // Not plain text without the row: keyboards then hold a word back until it is finished. With TYPE_NULL they send each key.
+        info.inputType = if (!numberRow) InputType.TYPE_NULL
+        else InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_VISIBLE_PASSWORD or InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS
         info.imeOptions = EditorInfo.IME_ACTION_NONE or EditorInfo.IME_FLAG_NO_FULLSCREEN or EditorInfo.IME_FLAG_NO_EXTRACT_UI
     }
 
