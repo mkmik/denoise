@@ -151,6 +151,17 @@ class Model(private val context: Context) {
             visits.all.filter { (k, v) -> k.startsWith(here) && v as Int >= Days.MINIMUM }.keys.map { it.removePrefix(here) }
     }
 
+    /** What changed in denoise, the newest first. */
+    val changes by lazy { Change.read(context.assets.open("changes.txt").use { it.reader().readText() }) }
+
+    /** The ids of the [changes] that this didn't return before. */
+    fun takeNews(): List<String> {
+        val seen = prefs.getStringSet(SEEN_CHANGES, null).orEmpty()
+        val new = changes.map { it.id }.filter { it !in seen }
+        prefs.edit { putStringSet(SEEN_CHANGES, seen + new) }
+        return new
+    }
+
     /** All special keys. The first ones are in the bar under a terminal. */
     var keys by mutableStateOf(SpecialKey.read(prefs.getString(KEYS, null)))
         private set
@@ -344,6 +355,7 @@ class Model(private val context: Context) {
         const val FOLDS = "folds"
         const val FILTER = "filter"
         const val FILTER_OFF = "filter off"
+        const val SEEN_CHANGES = "seen changes"
         const val RECENT = "recent"
 
         /** The special keys. */

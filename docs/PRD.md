@@ -150,6 +150,10 @@ Leaving a tab changes nothing: it stays attached, and keeps its size. When denoi
 
 **den tells its clients the size.** It sends `cols` and `rows` in its `event` frame, after the snapshot and on every change. A watch-only client can't know how wide to draw without it. A typing client needs it too, for when the Mac takes the size back. Dens that were started before den did this don't send it. For those, denoise asks the tty of den's program every second, with `stty size`, while you look at the terminal. When it changed, what came in the meantime was drawn for another size, so denoise connects again to get a good picture.
 
+### What's New
+
+"What's New", in the menu, shows the features and fixes that came since you last opened that page. The first time, it shows all of them. The build makes the list from the commits whose first line starts with `feat:` or `fix:`, so there is no changelog to keep. denoise remembers which commits it showed, because merging can put an older commit after a newer one.
+
 ### Themes
 
 Settings, in the menu, lets you choose the theme. It counts at once, and also for terminals.

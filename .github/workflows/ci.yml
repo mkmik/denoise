@@ -23,6 +23,8 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+          # The app's page "What's New" is made from the whole history.
+          fetch-depth: 0
 
       # One more than the last release, so builds of PRs leave no gaps. Android only
       # installs an update with a higher number, so without a last one, stop.

@@ -43,6 +43,19 @@ android {
     packaging { resources.excludes += "META-INF/{LICENSE*,NOTICE*,DEPENDENCIES,versions/**}" }
 }
 
+/** Puts the history into the app, for the page "What's New". Changes.kt reads it. */
+abstract class WriteChanges : DefaultTask() {
+    @get:Input abstract val log: Property<String>
+    @get:OutputDirectory abstract val folder: DirectoryProperty
+
+    @TaskAction fun write() = folder.file("changes.txt").get().asFile.writeText(log.get())
+}
+
+val writeChanges = tasks.register<WriteChanges>("writeChanges") {
+    log = providers.exec { commandLine("git", "log", "--no-merges", "--format=%H%n%B%x1e") }.standardOutput.asText
+}
+androidComponents.onVariants { it.sources.assets?.addGeneratedSourceDirectory(writeChanges, WriteChanges::folder) }
+
 dependencies {
     implementation(platform("androidx.compose:compose-bom:2026.12.00"))
     implementation("androidx.compose.material3:material3")

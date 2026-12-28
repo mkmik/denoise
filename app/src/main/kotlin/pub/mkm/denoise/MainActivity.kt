@@ -63,6 +63,9 @@ class MainActivity : ComponentActivity() {
     private var link by mutableStateOf<String?>(null)
     private var settings by mutableStateOf(false)
 
+    /** The ids of the changes on the page "What's New", or null when it isn't on screen. */
+    private var news by mutableStateOf<List<String>?>(null)
+
     /** Whether the user is choosing the size of the letters in terminals, and their font. */
     private var sizing by mutableStateOf(false)
 
@@ -93,6 +96,7 @@ class MainActivity : ComponentActivity() {
             last = savedInstanceState.getString(LAST)
             tab = savedInstanceState.getString(Alerts.TAB_ID)
             settings = savedInstanceState.getBoolean(SETTINGS)
+            news = savedInstanceState.getStringArrayList(NEWS)
             sizing = savedInstanceState.getBoolean(SIZING)
             editing = savedInstanceState.getString(EDITING)
             added = savedInstanceState.getString(ADDED)
@@ -109,7 +113,7 @@ class MainActivity : ComponentActivity() {
                 MaterialTheme(theme.colors) {
                     Surface(Modifier.fillMaxSize()) { Box(Modifier.safeDrawingPadding().imePadding()) {
                         Content()
-                        if (sizing && !settings && editing == null) TextPanel(
+                        if (sizing && !settings && news == null && editing == null) TextPanel(
                             model, space == null, Modifier.align(Alignment.TopCenter), { pickFont.launch(arrayOf("*/*")) },
                         ) {
                             sizing = false
@@ -139,6 +143,7 @@ class MainActivity : ComponentActivity() {
         space = "$connection ${intent.getStringExtra(Alerts.SPACE)}"
         tab = intent.getStringExtra(Alerts.TAB_ID)
         settings = false
+        news = null
         sizing = false
         editing = null
         sshKey = null
@@ -151,6 +156,7 @@ class MainActivity : ComponentActivity() {
         outState.putString(Alerts.TAB_ID, tab)
         outState.putString(LAST, last)
         outState.putBoolean(SETTINGS, settings)
+        outState.putStringArrayList(NEWS, news?.let(::ArrayList))
         outState.putBoolean(SIZING, sizing)
         outState.putString(EDITING, editing)
         outState.putString(ADDED, added)
@@ -215,6 +221,7 @@ class MainActivity : ComponentActivity() {
             opened != null -> KeyScreen(model, all, opened) { sshKey = null }
             editing == NEW || edited != null -> key(editing) { Edit(edited, all) { editing = null } }
             settings -> SettingsScreen(model, all, { editing = it?.id ?: NEW }, { sshKey = it?.id ?: NEW }, ::chooseText) { settings = false }
+            news != null -> NewsScreen(model.changes.filter { it.id in news.orEmpty() }) { news = null }
             all.isEmpty() -> Edit(null, all, null)
             here != null && (now != null || !here.world.loaded) -> {
                 val details = { editing = here.connection.id }
@@ -230,7 +237,7 @@ class MainActivity : ComponentActivity() {
                     }, { openTab(here.connection, it) }) { link = it }
                 }
             }
-            else -> SpacesScreen(model, all, tree, last, { seek.also { seek = false } }, ::unlock, ::alerts, { settings = true }, { editing = it.id }, ::open) { on, to ->
+            else -> SpacesScreen(model, all, tree, last, { seek.also { seek = false } }, ::unlock, ::alerts, { settings = true }, { news = model.takeNews() }, { editing = it.id }, ::open) { on, to ->
                 open(on, to, null)
                 seek = true
             }
@@ -316,6 +323,7 @@ class MainActivity : ComponentActivity() {
 
     private companion object {
         const val SETTINGS = "settings"
+        const val NEWS = "news"
         const val SIZING = "sizing"
         const val LAST = "last"
         const val EDITING = "editing"
