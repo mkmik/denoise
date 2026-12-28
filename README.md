@@ -10,8 +10,9 @@ on your machine.
 - The first screen has your Spaces, with what needs you at the top.
 - "Go to a Space" at the top jumps to one by name. The filter at the bottom
   works like dense's, with `#tag`, `@today` and `@yesterday`.
-- Watch a terminal at the size it has on the Mac, or interact with it at the
-  phone's size. A button under it shows which, and each terminal remembers.
+- Interact with a terminal at the phone's size, or only watch it at the size it
+  has on the Mac. A button under it shows which, and each terminal remembers.
+  Settings has the mode that terminals start in.
 - Keys that a phone lacks are in a bar under the terminal. You choose which.
 - Hold a finger on a terminal to select and copy its text.
 - It also shows web tabs and Extension panels, and makes and

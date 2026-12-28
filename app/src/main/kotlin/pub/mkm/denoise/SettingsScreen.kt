@@ -52,6 +52,20 @@ fun SettingsScreen(model: Model, all: List<Seen>, edit: (Connection?) -> Unit, o
                 Text(name, Modifier.weight(1f), style = MaterialTheme.typography.bodyLarge)
                 Text(now, color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodyLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
+            Row(
+                Modifier.fillMaxWidth().toggleable(model.interactFirst, role = Role.Switch, onValueChange = model::chooseMode)
+                    .heightIn(min = 56.dp).padding(horizontal = 16.dp, vertical = 4.dp),
+                Arrangement.spacedBy(12.dp), Alignment.CenterVertically,
+            ) {
+                Column(Modifier.weight(1f)) {
+                    Text("Interact when opened", style = MaterialTheme.typography.bodyLarge)
+                    Text(
+                        if (model.interactFirst) "A terminal takes the phone's size when you open it." else "A terminal keeps its size when you open it, and you only watch.",
+                        color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodySmall,
+                    )
+                }
+                Switch(model.interactFirst, null)
+            }
             Header("Dictation")
             DictationRow(model.dictation)
             Column(Modifier.selectableGroup()) { for (speech in Speech.entries) SpeechRow(model.dictation, speech) }
