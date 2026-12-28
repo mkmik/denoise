@@ -15,3 +15,5 @@ denoise types the message into the terminal, and presses Enter.
 To close the box, tap the speech bubble again.
 
 You can also speak instead of typing. See [Dictate a message](dictation.md).
+
+To add a screenshot or a photo, see [Send an image](images.md).

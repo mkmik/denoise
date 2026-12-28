@@ -16,6 +16,7 @@ import org.connectbot.sshlib.PublicKey
 import org.connectbot.sshlib.SshSession
 import org.connectbot.sshlib.SshSigning
 import org.junit.After
+import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotSame
@@ -33,6 +34,7 @@ import java.io.IOException
 import java.net.ServerSocket
 import java.net.Socket
 import java.nio.file.Files
+import java.nio.file.attribute.PosixFilePermissions
 import java.security.KeyPairGenerator
 import java.security.Signature
 import java.security.spec.ECGenParameterSpec
@@ -280,6 +282,23 @@ class MacTest {
         } finally {
             script.destroy()
         }
+        mac.disconnect()
+    }
+
+    @Test
+    fun uploadsAnImage() = test {
+        val mac = connect()
+        val folder = File(dir.root, "it's here").apply { mkdir() }
+        // Larger than what SSH lets us send before the other side has read some.
+        val bytes = Random(1).nextBytes(5 shl 20)
+        val file = File(mac.upload(Image(bytes, "png"), folder = folder.path)!!)
+        assertEquals("image.png", file.name)
+        assertArrayEquals(bytes, file.readBytes())
+        assertEquals("rw-------", PosixFilePermissions.toString(Files.getPosixFilePermissions(file.toPath())))
+        assertNull("no such folder", mac.upload(Image(bytes, "png"), folder = "/dev/null"))
+        assertEquals("the connection survives that", "hi", mac.run("echo hi"))
+        assertNull(mac.run("false", input = bytes))
+        assertFalse(mac.dropped.isCompleted)
         mac.disconnect()
     }
 

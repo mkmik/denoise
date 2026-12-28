@@ -54,6 +54,7 @@ enum class SpecialKey(val label: String, val spoken: String, private val key: In
     CTRL_C("^C", "Control C"),
     ALT("Alt", "Alt", mods = Vt.Key.ALT),
     PASTE("Paste", "Paste"),
+    IMAGE("Image", "Send an image"),
     SLASH("/", "Slash"),
     PIPE("|", "Pipe"),
     TILDE("~", "Tilde"),
@@ -70,7 +71,12 @@ enum class SpecialKey(val label: String, val spoken: String, private val key: In
         when (this) {
             CTRL, ALT -> keys.held = keys.held xor mods
             CTRL_C -> keys.press(Vt.Key.of('c'), Vt.Key.CTRL, 'c'.code)
-            PASTE -> context.getSystemService(ClipboardManager::class.java).primaryClip?.getItemAt(0)?.coerceToText(context)?.let { keys.paste(it.toString()) }
+            PASTE -> context.getSystemService(ClipboardManager::class.java).primaryClip?.getItemAt(0)?.let {
+                val uri = it.uri
+                if (uri != null && Image.isAt(uri, context.contentResolver)) keys.send { Image.read(uri, context.contentResolver) }
+                else keys.paste(it.coerceToText(context).toString())
+            }
+            IMAGE -> keys.pick()
             SLASH, PIPE, TILDE, DASH -> keys.type(label)
             else -> keys.press(key, mods)
         }

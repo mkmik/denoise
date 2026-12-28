@@ -5,15 +5,19 @@ import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
 import android.content.pm.PackageManager
+import android.os.Bundle
 import android.text.InputType
 import android.view.KeyEvent
 import android.view.View
 import android.view.accessibility.AccessibilityManager
 import android.view.inputmethod.BaseInputConnection
 import android.view.inputmethod.EditorInfo
+import android.view.inputmethod.InputConnection
+import android.view.inputmethod.InputContentInfo
 import android.view.inputmethod.InputMethodManager
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
@@ -180,7 +184,16 @@ fun TerminalTab(model: Model, connection: Connection, on: Link.On?, world: World
         }
     }
 
-    val keys = remember(screen) { Keys(screen::send) { screen.vt } }
+    val keys = remember(screen) { Keys(screen::send, screen::send) { screen.vt } }
+    val resolver = LocalContext.current.contentResolver
+    val pick = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri ->
+        if (uri != null) keys.send { Image.read(uri, resolver) }
+    }
+    keys.pick = { pick.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) }
+    LaunchedEffect(screen.imageProblem) {
+        delay(6_000)
+        screen.imageProblem = ""
+    }
     val messageFocus = remember { FocusRequester() }
     val keyboard = LocalSoftwareKeyboardController.current
     val window = LocalView.current
@@ -265,6 +278,8 @@ fun TerminalTab(model: Model, connection: Connection, on: Link.On?, world: World
                 session == null -> "This terminal is gone"
                 !session.running -> "This terminal is not running (${session.phase})"
                 interactive && screen.taken -> "This terminal is in use on another screen. Tap it to get it back."
+                screen.sending -> "Sending the image…"
+                screen.imageProblem.isNotEmpty() -> screen.imageProblem
                 screen.attached -> if (tapped > 0 && !interactive) "You are only watching. Tap the eye below to interact." else ""
                 else -> screen.problem.ifEmpty { if (screen.vt == null) "Opening…" else "" }
             }
@@ -287,7 +302,7 @@ fun TerminalTab(model: Model, connection: Connection, on: Link.On?, world: World
                             }
                         },
                     )
-                    if (interactive && composing) MessageBox(message, model.dictation, here, messageFocus, screen.attached) {
+                    if (interactive && composing) MessageBox(message, model.dictation, here, messageFocus, screen.attached && !screen.sending) {
                         if (message.value.text.isNotEmpty()) keys.paste(message.value.text)
                         keys.press(Vt.Key.ENTER)
                         message.value = TextFieldValue()
@@ -647,8 +662,11 @@ private fun MessageBox(message: MutableState<TextFieldValue>, dictation: Dictati
 }
 
 /** Turns keys and text into what the program expects. */
-class Keys(private val send: (ByteArray) -> Unit, private val vt: () -> Vt?) {
+class Keys(private val send: (ByteArray) -> Unit, private val sendImage: (() -> Image) -> Unit, private val vt: () -> Vt?) {
     var view: KeyView? = null
+
+    /** Lets the user choose an image to send. */
+    var pick: () -> Unit = {}
 
     /** Ctrl and Alt from the key row, for the next key. */
     var held by mutableIntStateOf(0)
@@ -673,6 +691,9 @@ class Keys(private val send: (ByteArray) -> Unit, private val vt: () -> Vt?) {
     fun paste(text: String) {
         send(vt()?.paste(text) ?: return)
     }
+
+    /** Sends the image that [read] gets. It is called on another thread. */
+    fun send(read: () -> Image) = sendImage(read)
 
     /** A key of a real keyboard, or one the on-screen keyboard sends as a key. */
     fun down(event: KeyEvent): Boolean {
@@ -763,6 +784,19 @@ class KeyView(context: Context, private val keys: Keys, private val numberRow: B
 
         override fun deleteSurroundingTextInCodePoints(before: Int, after: Int) = deleteSurroundingText(before, after)
 
+        /** An image from the keyboard, such as a screenshot in Gboard's clipboard. */
+        override fun commitContent(content: InputContentInfo, flags: Int, opts: Bundle?): Boolean {
+            if (flags and InputConnection.INPUT_CONTENT_GRANT_READ_URI_PERMISSION != 0) content.requestPermission()
+            keys.send {
+                try {
+                    Image.read(content.contentUri, context.contentResolver)
+                } finally {
+                    content.releasePermission()
+                }
+            }
+            return true
+        }
+
         override fun performEditorAction(action: Int): Boolean {
             keys.press(Vt.Key.ENTER)
             return true
@@ -771,6 +805,7 @@ class KeyView(context: Context, private val keys: Keys, private val numberRow: B
         // Not TYPE_NULL without the row: Gboard takes that for a visible password too, and shows the row.
         info.inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS or
             if (numberRow) InputType.TYPE_TEXT_VARIATION_VISIBLE_PASSWORD else InputType.TYPE_TEXT_VARIATION_NORMAL
+        info.contentMimeTypes = arrayOf("image/*")
         // Keyboards learn words from plain text, and people type passwords in terminals.
         info.imeOptions = EditorInfo.IME_FLAG_NO_PERSONALIZED_LEARNING or EditorInfo.IME_ACTION_NONE or EditorInfo.IME_FLAG_NO_FULLSCREEN or EditorInfo.IME_FLAG_NO_EXTRACT_UI
     }

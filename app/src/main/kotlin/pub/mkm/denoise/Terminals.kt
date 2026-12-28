@@ -5,6 +5,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.runtime.withFrameNanos
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
@@ -412,6 +413,45 @@ class Screen(private val colors: TerminalColors?, private val face: () -> Face, 
         val bytes = vt.scroll(lines, x, y, typing = attached && fit != null)
         if (bytes == null) changed.trySend(Unit) else if (bytes.isNotEmpty()) out.trySend(Den.frame(Den.INPUT, bytes))
     }
+
+    /** Whether an image is on its way to the terminal. */
+    var sending by mutableStateOf(false)
+        private set
+
+    /** Why the last image didn't arrive, or empty. */
+    var imageProblem by mutableStateOf("")
+
+    /**
+     * Puts the image that [read] gets into a file next to the program, and types its path. Agents
+     * then take the image itself. Goes on when the user looks at something else.
+     */
+    fun send(read: () -> Image) {
+        if (sending) return
+        sending = true
+        imageProblem = ""
+        scope.launch {
+            try {
+                val image = withContext(Dispatchers.IO) { read() }
+                // Whoever took long to choose one comes back to a terminal that is still connecting.
+                val w = ready()
+                val path = w.mac.upload(image, w.via) ?: throw IOException("Can't write it to a file there")
+                ready()
+                // As when a file is dropped on a terminal. The space keeps it apart from what comes next.
+                vt?.let { send(it.paste("$path ")) }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                Log.w(TAG, "image", e)
+                imageProblem = "The image was not sent. ${e.message ?: e}"
+            } finally {
+                sending = false
+            }
+        }
+    }
+
+    /** Waits until the user can type into it, and says what it is connected to. */
+    private suspend fun ready(): Wish =
+        withTimeoutOrNull(30_000) { snapshotFlow { attached }.first { it && fit != null } }?.let { wish } ?: throw IOException("The terminal is not connected")
 
     override fun close() {
         disconnect()
