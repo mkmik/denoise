@@ -203,6 +203,7 @@ class Model(private val context: Context) {
     val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     val dictation = Dictation(context, scope, prefs)
     val terminals = Terminals(scope, { theme.terminal }, { face })
+    val panels = Panels(scope)
 
     /** In the order in which the user added them. */
     val connections = MutableStateFlow<List<Connection>>(emptyList())
@@ -225,11 +226,12 @@ class Model(private val context: Context) {
             visible.collect { if (it) kick() }
         }
         scope.launch {
-            // What programs write costs battery and data. Whoever is back within a minute finds everything as it was.
+            // What programs and Extensions write costs battery and data. Whoever is back within a minute finds everything as it was.
             visible.collectLatest {
                 if (!it) {
                     delay(60_000)
                     terminals.disconnect()
+                    panels.disconnect()
                 }
             }
         }
