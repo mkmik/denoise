@@ -4,7 +4,7 @@ package pub.mkm.denoise
 private const val FILE = $$"f=${1:-$HOME/.ssh/authorized_keys}"
 
 /** Runs [text], one command on each line, with [args] as $1, $2 and so on, whatever shell the user has. */
-private fun script(text: String, vararg args: String) =
+internal fun script(text: String, vararg args: String) =
     "sh -c ${Mac.quote(text.trimIndent().replace("\n", "; "))} sh ${args.joinToString(" ") { Mac.quote(it) }}"
 
 /**

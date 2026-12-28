@@ -19,6 +19,7 @@
   - [Keys](use/keys.md)
   - [Write a message](use/messages.md)
   - [Dictate a message](use/dictation.md)
+  - [Send an image](use/images.md)
   - [Taps, links and copying](use/touch.md)
 - [Stay connected](use/connected.md)
   - [Get alerts](use/alerts.md)

@@ -9,6 +9,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.async
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.first
@@ -211,15 +212,20 @@ class Mac private constructor(private val ssh: SshClient, private val makeRoom: 
 
     /**
      * Runs [command] and returns what it prints, or null if it fails. [via] is the ssh
-     * destination of a Host to run it on, or null for the Mac itself.
+     * destination of a Host to run it on, or null for the Mac itself. The command can read [input].
      */
-    suspend fun run(command: String, via: String? = null): String? = read(command, via)?.let { String(it).trim() }
+    suspend fun run(command: String, via: String? = null, input: ByteArray? = null): String? = read(command, via, input)?.let { String(it).trim() }
 
-    suspend fun read(command: String, via: String? = null): ByteArray? =
+    suspend fun read(command: String, via: String? = null, input: ByteArray? = null): ByteArray? =
         start(on(via, command)).use { s ->
-            val out = ByteArrayOutputStream()
-            for (chunk in s.stdout) out.write(chunk)
-            out.toByteArray().takeIf { (s.exitInfo.await() as? SessionExit.Status)?.code == 0L }
+            coroutineScope {
+                // At the same time, because the command may end without reading all of it. How it ends says whether that is bad.
+                val writing = input?.let { launch { runCatching { s.write(it) } } }
+                val out = ByteArrayOutputStream()
+                for (chunk in s.stdout) out.write(chunk)
+                writing?.cancel()
+                out.toByteArray().takeIf { (s.exitInfo.await() as? SessionExit.Status)?.code == 0L }
+            }
         }
 
     private fun on(via: String?, command: String) = if (via == null) command else "$HOP -- ${quote(via)} ${quote(command)}"
