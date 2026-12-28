@@ -84,6 +84,15 @@ class Model(private val context: Context) {
         prefs.edit { putBoolean(INTERACT_FIRST, interact) }
     }
 
+    /** Whether to ask the on-screen keyboard for a row of numbers in terminals. That makes its keys smaller. */
+    var numberRow by mutableStateOf(prefs.getBoolean(NUMBER_ROW, false))
+        private set
+
+    fun chooseNumberRow(on: Boolean) {
+        numberRow = on
+        prefs.edit { putBoolean(NUMBER_ROW, on) }
+    }
+
     /** The terminals for which the user chose to interact, and to only watch: the ids of the connection and the tab. */
     private var interactive by mutableStateOf(prefs.getStringSet(INTERACTIVE, null).orEmpty().toSet())
     private var watched by mutableStateOf(prefs.getStringSet(WATCHED, null).orEmpty().toSet())
@@ -350,6 +359,7 @@ class Model(private val context: Context) {
         const val FONT = "font"
         const val FACE = "face"
         const val INTERACT_FIRST = "interact first"
+        const val NUMBER_ROW = "number row"
         const val INTERACTIVE = "interactive"
         const val WATCHED = "watched"
         const val FOLDS = "folds"
