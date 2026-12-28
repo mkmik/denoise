@@ -561,6 +561,14 @@ private fun CopyDialog(text: String, onDone: () -> Unit) {
 private fun MessageBox(message: MutableState<TextFieldValue>, dictation: Dictation, here: Boolean, focus: FocusRequester, enabled: Boolean, onSend: () -> Unit) {
     val busy = dictation.into === message
     val listening = busy && dictation.listening
+    // The user tapped send while dictating, so the message goes as soon as all the text is there.
+    var sending by remember(message) { mutableStateOf(false) }
+    LaunchedEffect(busy, sending) {
+        if (busy || !sending) return@LaunchedEffect
+        sending = false
+        // Otherwise it stays in the box: words may be missing, or the terminal is gone.
+        if (enabled && dictation.problem.isEmpty()) onSend()
+    }
     // Not on coming back: Android's question about the microphone may have been in front.
     DisposableEffect(here) { onDispose { if (here) dictation.stop(message) } }
     val ask = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) {
@@ -572,6 +580,7 @@ private fun MessageBox(message: MutableState<TextFieldValue>, dictation: Dictati
         listening && dictation.guess == null -> "Listening… The text comes in a moment."
         listening && silent -> "Listening… but it is silent."
         listening -> "Listening…"
+        busy && sending -> "Writing it down, then sending…"
         busy -> "Writing it down…"
         else -> dictation.problem
     }
@@ -626,8 +635,12 @@ private fun MessageBox(message: MutableState<TextFieldValue>, dictation: Dictati
                     if (busy && !listening) CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp)
                     else Icon(painterResource(if (listening) R.drawable.stop else R.drawable.mic), if (listening) "Stop dictating" else "Dictate")
                 }
-                // Not before the text is there.
-                IconButton(onSend, enabled = enabled && !busy) { Icon(painterResource(R.drawable.send), "Send") }
+                IconButton({
+                    if (busy) {
+                        sending = true
+                        dictation.stop(message)
+                    } else onSend()
+                }, enabled = enabled && !sending) { Icon(painterResource(R.drawable.send), "Send") }
             }
         }
     }

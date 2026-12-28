@@ -88,7 +88,7 @@ program needs an answer. That works as long as denoise is connected.
 Turn on "Dictate messages" in Settings. denoise then downloads a speech model
 of about 500 MB, which needs 1.2 GB of free space while it unpacks. After that, the
 box where you write a message has a microphone. Tap it, speak, and tap it
-again.
+again. Or tap send right away: the message goes as soon as it is written down.
 
 Moving bars show how loud you are. The words appear in grey while you speak,
 and can still change. When you pause, they become part of the message. Then you
