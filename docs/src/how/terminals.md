@@ -67,9 +67,11 @@ in the Mac's size and says so. A tap or a key gets it back.
   at it. When the size changed, denoise attaches again, because what came in the
   meantime was drawn for another size.
 - For keys that you type straight into the terminal, denoise tells the keyboard
-  `TYPE_NULL`. It then sends each key at once. With normal text, keyboards hold a
-  word back until it is finished. For the row of numbers, denoise says that the
-  field is a visible password, because keyboards such as Gboard add the row there.
+  that this is normal text without suggestions. Not `TYPE_NULL`: Gboard takes that
+  for a visible password, and adds a row of numbers. With normal text, keyboards may
+  hold a word back until it is finished. So denoise sends each letter as soon as the
+  keyboard shows it, and sends Backspace when the keyboard changes the word. For the
+  row of numbers, denoise says that the field is a visible password.
 - "What's New" remembers the commits that it showed, not a date. Merging can put
   an older commit after a newer one.
 - When denoise detaches, it sends a `detach` that keeps the size. A den from
