@@ -1,0 +1,18 @@
+[book]
+title = "denoise"
+description = "Your dense Spaces on an Android phone, over SSH"
+authors = ["Marko Mikulicic"]
+language = "en"
+src = "src"
+
+[build]
+build-dir = "book"
+create-missing = false
+
+[output.html]
+site-url = "/denoise/"
+git-repository-url = "https://github.com/mkmik/denoise"
+edit-url-template = "https://github.com/mkmik/denoise/edit/main/docs/{path}"
+default-theme = "light"
+preferred-dark-theme = "navy"
+additional-css = ["screenshots.css"]
