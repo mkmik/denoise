@@ -1,0 +1,16 @@
+# Instructions for agents
+
+## Scripts and tests must work on both macOS and Linux
+
+People run the tests on macOS. CI runs them only on Linux, to stay fast. So CI
+does not notice when something breaks on macOS.
+
+This is about scripts, and about commands that tests start:
+
+- Use only options that both systems have. The same command can take other
+  options on each: `script`, `nc`, `sed -i`, `stat`, `date` and `readlink` do.
+- Don't use `/proc`. macOS doesn't have it.
+- If there is no common way, check which system it is, and handle both.
+- Run the tests on the system you have. If you couldn't try the other one, say so.
+
+How to build and run the tests is in [README.md](README.md#build).
