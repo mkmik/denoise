@@ -70,8 +70,8 @@ class MacTest {
         ProcessBuilder("ssh-keygen", "-q", "-t", "ed25519", "-N", "", "-f", host.path).inheritIO().start().waitFor()
         known.writeText("${key.public}\n")
         val port = ServerSocket(0).use { it.localPort }
-        // Linux's nc needs -N to do what macOS's does: end when its input does.
-        File(dir.root, "nc").apply { writeText("#!/bin/sh\nexec /usr/bin/nc -N \"\$@\"\n") }.setExecutable(true)
+        // Linux's nc needs -N to do what macOS's does: end when its input does. On macOS, -N is something else.
+        if (LINUX) File(dir.root, "nc").apply { writeText("#!/bin/sh\nexec /usr/bin/nc -N \"\$@\"\n") }.setExecutable(true)
         val config = File(dir.root, "config").apply {
             writeText("Port $port\nListenAddress 127.0.0.1\nHostKey $host\nAuthorizedKeysFile $known\nMaxSessions $MAX\nStrictModes no\nUsePAM no\nPidFile ${dir.root}/pid\nSetEnv PATH=${dir.root}:/usr/bin:/bin\n")
         }
@@ -189,14 +189,17 @@ class MacTest {
         val mac = connect()
         val pid = File(dir.root, "program")
         // Gives a program a terminal, as den does.
-        val script = ProcessBuilder("script", "-qfc", "stty cols 160 rows 45; echo $$ > $pid; exec sleep 60", "/dev/null").redirectOutput(File("/dev/null")).start()
+        val run = "stty cols 160 rows 45; echo $$ $(tty) > $pid; exec sleep 60"
+        // Linux and macOS each have their own script, with other arguments.
+        val command = if (LINUX) listOf("script", "-qfc", run, "/dev/null") else listOf("script", "-q", "/dev/null", "sh", "-c", run)
+        val script = ProcessBuilder(command).redirectOutput(File("/dev/null")).start()
         try {
             while (!pid.exists() || pid.readText().isBlank()) delay(50)
-            val program = pid.readText().trim()
+            val (program, tty) = pid.readText().trim().split(" ")
             val seen = mutableListOf<Pair<Int, Int>>()
             mac.sizes(program.toInt(), null).distinctUntilChanged().take(2).collect {
                 seen += it
-                if (seen.size == 1) ProcessBuilder("sh", "-c", "stty cols 39 rows 33 < /proc/$program/fd/0").start().waitFor()
+                if (seen.size == 1) ProcessBuilder("sh", "-c", "stty cols 39 rows 33 < $tty").start().waitFor()
             }
             assertEquals(listOf(160 to 45, 39 to 33), seen)
             // It doesn't go on for ever over there.
@@ -297,5 +300,6 @@ class MacTest {
     private companion object {
         const val SSHD = "/usr/sbin/sshd"
         const val MAX = 4
+        val LINUX = System.getProperty("os.name") == "Linux"
     }
 }
