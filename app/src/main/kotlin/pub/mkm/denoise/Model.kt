@@ -75,14 +75,28 @@ class Model(private val context: Context) {
         prefs.edit { putFloat(FONT, font) }
     }
 
-    /** The terminals that the user interacts with, instead of only watching them: the ids of the connection and the tab. */
-    private var interactive by mutableStateOf(prefs.getStringSet(INTERACTIVE, null).orEmpty().toSet())
+    /** Whether the user interacts with a terminal for which they didn't choose a mode, instead of only watching it. */
+    var interactFirst by mutableStateOf(prefs.getBoolean(INTERACT_FIRST, true))
+        private set
 
-    fun interacts(connection: String, tab: String) = "$connection $tab" in interactive
-    fun interact(connection: String, tab: String, on: Boolean) = keep("$connection $tab".let { if (on) interactive + it else interactive - it })
-    private fun keep(interactive: Set<String>) {
+    fun chooseMode(interact: Boolean) {
+        interactFirst = interact
+        prefs.edit { putBoolean(INTERACT_FIRST, interact) }
+    }
+
+    /** The terminals for which the user chose to interact, and to only watch: the ids of the connection and the tab. */
+    private var interactive by mutableStateOf(prefs.getStringSet(INTERACTIVE, null).orEmpty().toSet())
+    private var watched by mutableStateOf(prefs.getStringSet(WATCHED, null).orEmpty().toSet())
+
+    fun interacts(connection: String, tab: String) = "$connection $tab".let { it in interactive || interactFirst && it !in watched }
+    fun interact(connection: String, tab: String, on: Boolean) {
+        val name = "$connection $tab"
+        if (on) keepModes(interactive + name, watched - name) else keepModes(interactive - name, watched + name)
+    }
+    private fun keepModes(interactive: Set<String>, watched: Set<String>) {
         this.interactive = interactive
-        prefs.edit { putStringSet(INTERACTIVE, interactive) }
+        this.watched = watched
+        prefs.edit { putStringSet(INTERACTIVE, interactive).putStringSet(WATCHED, watched) }
     }
 
     /** What is folded in the list of Spaces. */
@@ -282,7 +296,8 @@ class Model(private val context: Context) {
         connection.close()
         // A machine that is added again later is a stranger again.
         prefs.edit { remove(HOST_KEY + connection.saved.address) }
-        keep(interactive.filterNot { it.startsWith("${connection.id} ") }.toSet())
+        val others = { name: String -> !name.startsWith("${connection.id} ") }
+        keepModes(interactive.filter(others).toSet(), watched.filter(others).toSet())
         keep(folds.without(connection.id))
         keepRecent(recent.filterNot { it.startsWith("${connection.id} ") })
         visits.edit { visits.all.keys.filter { it.split(" ")[1] == connection.id }.forEach { remove(it) } }
@@ -321,7 +336,9 @@ class Model(private val context: Context) {
         const val ALERTS = "alerts"
         const val FONT = "font"
         const val FACE = "face"
+        const val INTERACT_FIRST = "interact first"
         const val INTERACTIVE = "interactive"
+        const val WATCHED = "watched"
         const val FOLDS = "folds"
         const val FILTER = "filter"
         const val FILTER_OFF = "filter off"

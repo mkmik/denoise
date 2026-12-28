@@ -64,7 +64,7 @@ A Space's own screen has neither, to leave the room to the terminal.
 - **Watch** (an eye). The terminal keeps the size it has on the Mac, because not every program can cope with another one. Pinch to zoom, drag to move and to scroll back. Nothing you do reaches the program. The bar says so, and so does a tap on the terminal.
 - **Interact** (a mouse's arrow, filled). The terminal fits the phone. What you type goes straight into it, and so do taps. A terminal has only one size, and whoever used it last sets it. So when someone uses it on the Mac meanwhile, denoise shows it at the Mac's size and says so. A tap or a key gets it back, and so does coming back to the tab. Leaving is not using: when you look at another tab or app, or lock the phone, the terminal keeps the phone's size until someone uses it on the Mac. So nothing is drawn anew when you come back. The button that goes back to Watch does give the size back.
 
-Each terminal keeps its mode, also when denoise is closed. A terminal starts in Watch, except when you make it on the phone. Nothing else changes the mode: not the back gesture, not the keyboard.
+Each terminal keeps its mode, also when denoise is closed. A terminal starts in Interact. To start in Watch instead, switch off "Interact when opened" in Settings. A terminal that you make on the phone always starts in Interact. The setting doesn't change terminals for which you chose a mode with the button. Nothing else changes the mode: not the back gesture, not the keyboard.
 
 While you interact, the rest of the bar has keys that a phone lacks, such as Ctrl, Esc and Tab, as many as fit. A button with three dots opens a panel with the others, over the terminal. It stays open until you close it, so that you can press several. "Choose keys for the bar" in it lets you tap a place in the bar, and then the key you want there. The key that was there takes the other one's place. Two buttons are at the right end of the bar. One opens and closes the keyboard. Nothing else opens it, so that you can tap what a program shows. The other opens a box where you write or dictate a longer message before sending it, because typing directly into a terminal works badly with autocorrect. The bar always has the same height, and the box starts with one line and grows over the terminal, so neither changes the terminal's size. The part with the cursor moves up to stay in view. Pinching changes the text size. Tapping a link offers to open it. Programs that use the mouse get the rest, while you interact: a tap is a click, a tap with two fingers is a click with the right button, and holding a finger still before moving it is a drag. Moving it at once turns the wheel, or scrolls back. Holding a finger on a terminal and lifting it shows its text in a box, where you select and copy it as in other apps. The box has what is on the screen, so scroll there first.
 
@@ -143,8 +143,8 @@ den's rule is: the size stays with the client that you did something at last. So
 
 denoise uses den's two attach modes:
 
-- **Watch** (default): watch-only. The Mac's size does not change. denoise shows the terminal at its real width, scaled to fit, and you can zoom and pan.
-- **Interact**: read-write. The terminal fits the phone.
+- **Watch**: watch-only. The Mac's size does not change. denoise shows the terminal at its real width, scaled to fit, and you can zoom and pan.
+- **Interact** (default): read-write. The terminal fits the phone.
 
 Leaving a tab changes nothing: it stays attached, and keeps its size. When denoise disconnects it, a minute after you left the app or because too many are open, it says so with a `detach` that keeps the size. Only going back to Watch gives it back. A den from before that `detach` gives the size back in both cases. When you come back and someone else has set the size meanwhile, denoise attaches again to take it.
 
