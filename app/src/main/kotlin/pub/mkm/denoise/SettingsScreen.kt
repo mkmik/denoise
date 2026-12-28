@@ -59,8 +59,18 @@ fun SettingsScreen(model: Model, all: List<Seen>, edit: (Connection?) -> Unit, o
             )
             SwitchRow("Number row on the keyboard", "Asks the keyboard for a row of numbers at the top. Its keys get smaller.", model.numberRow, model::chooseNumberRow)
             Header("Dictation")
-            DictationRow(model.dictation)
+            PackRow(
+                "Dictate messages", model.dictation.pack, model.dictation::switch,
+                off = "Adds a microphone to the box for messages. What you say stays on the phone.", what = "the speech model below",
+                ready = "Uses ${model.dictation.chosen.label}. You can choose another below, and this one stays on the phone. Switching dictation off deletes it.",
+            )
             Column(Modifier.selectableGroup()) { for (speech in Speech.entries) SpeechRow(model.dictation, speech) }
+            Header("Reading aloud")
+            PackRow(
+                "Read terminals aloud", model.reader.pack, model.reader::switch,
+                off = "Reads what is on the screen of a terminal. The text stays on the phone.", what = "a voice",
+                ready = "In a terminal, tap the three dots, then Read. Switching this off deletes the voice.",
+            )
             Header("Theme")
             Column(Modifier.selectableGroup()) {
                 for (theme in Theme.entries) Row(
@@ -88,25 +98,26 @@ private fun SwitchRow(title: String, about: String, on: Boolean, switch: (Boolea
     Switch(on, null)
 }
 
+/** Switches something on that needs [pack]. Says [off] and [what] it downloads, or what to do when it is [ready]. */
 @Composable
-private fun DictationRow(dictation: Dictation) {
-    val voice = dictation.voice
-    val on = voice !is Dictation.Voice.Off
-    val size = dictation.chosen.size / 1_000_000
-    val about = when (voice) {
-        is Dictation.Voice.Off -> "Adds a microphone to the box for messages. What you say stays on the phone. " +
-            if (voice.part > 0) "The download stopped at ${voice.part / 1_000_000} of $size MB. Switch it on to go on." else "Downloads the speech model below, of $size MB."
-        is Dictation.Voice.Loading -> "Downloading: ${voice.done / 1_000_000} of $size MB"
-        Dictation.Voice.Unpacking -> "Unpacking. This can take a few minutes."
-        Dictation.Voice.Ready -> "Uses ${dictation.chosen.label}. You can choose another below, and this one stays on the phone. Switching dictation off deletes it."
+private fun PackRow(title: String, pack: Pack, switch: (Boolean) -> Unit, off: String, what: String, ready: String) {
+    val state = pack.state
+    val on = state !is Pack.State.Off
+    val size = pack.size / 1_000_000
+    val about = when (state) {
+        is Pack.State.Off -> "$off " +
+            if (state.part > 0) "The download stopped at ${state.part / 1_000_000} of $size MB. Switch it on to go on." else "Downloads $what, of $size MB."
+        is Pack.State.Loading -> "Downloading: ${state.done / 1_000_000} of $size MB"
+        Pack.State.Unpacking -> "Unpacking. This can take a few minutes."
+        Pack.State.Ready -> ready
     }
     Row(
-        Modifier.fillMaxWidth().toggleable(on, role = Role.Switch, onValueChange = dictation::switch).heightIn(min = 56.dp).padding(horizontal = 16.dp, vertical = 4.dp),
+        Modifier.fillMaxWidth().toggleable(on, role = Role.Switch, onValueChange = switch).heightIn(min = 56.dp).padding(horizontal = 16.dp, vertical = 4.dp),
         Arrangement.spacedBy(12.dp), Alignment.CenterVertically,
     ) {
         Column(Modifier.weight(1f)) {
-            Text("Dictate messages", style = MaterialTheme.typography.bodyLarge)
-            if (dictation.trouble.isNotEmpty()) Text(dictation.trouble, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
+            Text(title, style = MaterialTheme.typography.bodyLarge)
+            if (pack.trouble.isNotEmpty()) Text(pack.trouble, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
             Text(about, color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodySmall)
         }
         Switch(on, null)
@@ -116,7 +127,7 @@ private fun DictationRow(dictation: Dictation) {
 @Composable
 private fun SpeechRow(dictation: Dictation, speech: Speech) {
     val chosen = speech == dictation.chosen
-    val here = if (dictation.voice(speech) == Dictation.Voice.Ready) "Downloaded." else "${speech.size / 1_000_000} MB."
+    val here = if (dictation.pack(speech).state == Pack.State.Ready) "Downloaded." else "${speech.size / 1_000_000} MB."
     Row(
         Modifier.fillMaxWidth().selectable(chosen, role = Role.RadioButton) { dictation.choose(speech) }.heightIn(min = 56.dp).padding(horizontal = 16.dp, vertical = 4.dp),
         Arrangement.spacedBy(12.dp), Alignment.CenterVertically,

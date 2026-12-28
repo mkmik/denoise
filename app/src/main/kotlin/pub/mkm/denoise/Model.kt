@@ -222,6 +222,7 @@ class Model(private val context: Context) {
 
     val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     val dictation = Dictation(context, scope, prefs)
+    val reader = Reader(context, scope)
     val terminals = Terminals(scope, { theme.terminal }, { face })
     val panels = Panels(scope)
 

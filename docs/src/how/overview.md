@@ -59,3 +59,4 @@ through the Mac.
 | HTTP | OkHttp, over an SSH channel | It takes custom sockets, and speaks HTTP/2 without TLS, as dennet does |
 | Web tabs | Android's WebView | It is there already |
 | Dictation | Ribbon 1 or Parakeet, with sherpa-onnx | They run on the phone |
+| Reading aloud | Supertonic 3, with sherpa-onnx | It runs on the phone, and says numbers and names right |

@@ -9,7 +9,6 @@ import android.media.MediaRecorder
 import android.util.Log
 import androidx.compose.runtime.MutableState
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.text.TextRange
@@ -20,9 +19,7 @@ import com.k2fsa.sherpa.onnx.OfflineRecognizer
 import com.k2fsa.sherpa.onnx.OfflineRecognizerConfig
 import com.k2fsa.sherpa.onnx.OfflineTransducerModelConfig
 import java.io.File
-import java.io.FileOutputStream
 import java.io.IOException
-import java.security.MessageDigest
 import java.util.concurrent.atomic.AtomicInteger
 import kotlin.math.abs
 import kotlin.math.log10
@@ -40,10 +37,6 @@ import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.supervisorScope
 import kotlinx.coroutines.withContext
-import okhttp3.OkHttpClient
-import okhttp3.Request
-import org.apache.commons.compress.archivers.tar.TarArchiveInputStream
-import org.apache.commons.compress.compressors.bzip2.BZip2CompressorInputStream
 
 /**
  * Writes down what the user says, on the phone itself. It needs a speech model, which it downloads
@@ -51,48 +44,24 @@ import org.apache.commons.compress.compressors.bzip2.BZip2CompressorInputStream
  * choice is saved. Models that were chosen before stay, so going back to one is quick.
  */
 class Dictation(context: Context, private val scope: CoroutineScope, private val prefs: SharedPreferences) {
-    sealed interface Voice {
-        /** With a [part] of the model, in bytes, when the download stopped. */
-        data class Off(val part: Long) : Voice
-        data class Loading(val done: Long) : Voice
-        data object Unpacking : Voice
-        data object Ready : Voice
-    }
+    private val packs = Speech.entries.associateWith { Pack(context.filesDir, it.folder, it.url, it.size, it.sha256, it.files, ROOM) }
 
-    private val home = context.filesDir
-    private val http by lazy { OkHttpClient() }
-
-    private val Speech.dir get() = File(home, folder)
-    private val Speech.part get() = File(home, "$folder.part")
-
-    private val voices = mutableStateMapOf<Speech, Voice>().also { all ->
-        for (speech in Speech.entries) all[speech] = if (speech.dir.exists()) Voice.Ready else Voice.Off(speech.part.length())
-    }
-
-    fun voice(speech: Speech): Voice = voices.getValue(speech)
+    fun pack(speech: Speech): Pack = packs.getValue(speech)
 
     /** The model that writes. */
     var chosen by mutableStateOf(Speech.of(prefs.getString(SPEECH, null)))
         private set
-    val voice get() = voice(chosen)
-
-    /** Why there is no model, or empty. */
-    var trouble by mutableStateOf("")
-        private set
+    val pack get() = pack(chosen)
     private var download: Job? = null
 
     /** Downloads the [chosen] model, or deletes it. */
     fun switch(on: Boolean) {
-        val speech = chosen
+        val pack = pack
         instead {
-            if (on) install(speech) else {
+            if (on) pack.install() else {
                 // It may still be reading the model.
                 dictating?.join()
-                withContext(Dispatchers.IO) {
-                    speech.dir.deleteRecursively()
-                    speech.part.delete()
-                }
-                voices[speech] = Voice.Off(0)
+                pack.delete()
             }
         }
     }
@@ -100,48 +69,19 @@ class Dictation(context: Context, private val scope: CoroutineScope, private val
     /** Writes with [speech] from the next dictation on. Downloads it if dictation is on. */
     fun choose(speech: Speech) {
         if (speech == chosen) return
-        val on = voice !is Voice.Off
+        val on = pack.state !is Pack.State.Off
         chosen = speech
         prefs.edit { putString(SPEECH, speech.name) }
-        instead { if (on) install(speech) }
+        instead { if (on) pack(speech).install() }
     }
 
     /** Does [work] once the download before it has stopped. */
     private fun instead(work: suspend () -> Unit) {
         val before = download
-        trouble = ""
         download = scope.launch {
             // Also when this one is stopped, too. Otherwise the next one could write to the same file.
             withContext(NonCancellable) { before?.cancelAndJoin() }
             work()
-        }
-    }
-
-    private suspend fun install(speech: Speech) {
-        if (voice(speech) == Voice.Ready) return
-        val part = speech.part
-        trouble = ""
-        voices[speech] = Voice.Loading(part.length())
-        try {
-            withContext(Dispatchers.IO) {
-                if (home.usableSpace + part.length() < ROOM) throw IOException("The phone needs ${ROOM / 100_000_000 / 10.0} GB of free space")
-                fetch(http, speech.url, speech.size, part) { voices[speech] = Voice.Loading(it) }
-                voices[speech] = Voice.Unpacking
-                if (sha256(part) != speech.sha256) {
-                    part.delete()
-                    throw IOException("The file is damaged")
-                }
-                unpack(part, speech.dir, speech.files)
-                part.delete()
-            }
-            voices[speech] = Voice.Ready
-        } catch (e: CancellationException) {
-            voices[speech] = if (speech.dir.exists()) Voice.Ready else Voice.Off(part.length())
-            throw e
-        } catch (e: Exception) {
-            Log.w(TAG, "voice", e)
-            trouble = "That didn't work. (${e.message})"
-            voices[speech] = Voice.Off(part.length())
         }
     }
 
@@ -170,7 +110,7 @@ class Dictation(context: Context, private val scope: CoroutineScope, private val
 
     /** Listens until [stop], and adds each phrase to [message] when it is over. Needs the permission for the microphone. */
     fun listen(message: MutableState<TextFieldValue>) {
-        if (into != null || voice != Voice.Ready) return
+        if (into != null || pack.state != Pack.State.Ready) return
         into = message
         place = message.value.selection
         listening = true
@@ -217,7 +157,7 @@ class Dictation(context: Context, private val scope: CoroutineScope, private val
      */
     private suspend fun hear(settle: (String) -> Unit) = supervisorScope {
         // Takes a while, so it starts while the user speaks. It isn't kept, because it can take almost 2 GB of memory.
-        val dir = chosen.dir
+        val dir = pack.dir
         val loading = async(Dispatchers.Default) { recognizer(dir) }
         try {
             val sound = FloatArray(LONGEST)
@@ -363,69 +303,6 @@ private const val TOKENS = "tokens.txt"
 private const val WEIGHTS = "encoder.int8.weights"
 private const val CONFIG = "ort.config"
 internal val VOICE_FILES = setOf(ENCODER, DECODER, JOINER, TOKENS)
-
-/** Downloads [url], which has [size] bytes, to [part]. Goes on where it stopped the last time. */
-internal suspend fun fetch(http: OkHttpClient, url: String, size: Long, part: File, progress: (Long) -> Unit) {
-    var done = part.length()
-    if (done < size) http.newCall(Request.Builder().url(url).header("Range", "bytes=$done-").build()).execute().use { response ->
-        if (!response.isSuccessful) throw IOException("The server says ${response.code}")
-        // A server that doesn't know ranges sends everything again.
-        val more = response.code == 206
-        if (!more) done = 0
-        FileOutputStream(part, more).use { out ->
-            val from = response.body.byteStream()
-            val buffer = ByteArray(1 shl 16)
-            while (done < size) {
-                currentCoroutineContext().ensureActive()
-                val n = from.read(buffer)
-                if (n < 0) throw IOException("The download stopped")
-                out.write(buffer, 0, n)
-                done += n
-                progress(done)
-            }
-        }
-    }
-}
-
-internal fun sha256(file: File): String {
-    val digest = MessageDigest.getInstance("SHA-256")
-    file.inputStream().use {
-        val buffer = ByteArray(1 shl 16)
-        while (true) {
-            val n = it.read(buffer)
-            if (n < 0) break
-            digest.update(buffer, 0, n)
-        }
-    }
-    return digest.digest().joinToString("") { "%02x".format(it) }
-}
-
-/** Unpacks the model's [files] from [archive] into [dir], which is there only once it is complete. */
-internal suspend fun unpack(archive: File, dir: File, files: Set<String>) {
-    val new = File(dir.path + ".new")
-    new.deleteRecursively()
-    try {
-        new.mkdirs()
-        TarArchiveInputStream(BZip2CompressorInputStream(archive.inputStream().buffered(1 shl 16))).use { tar ->
-            val buffer = ByteArray(1 shl 16)
-            while (true) {
-                val name = (tar.nextEntry ?: break).name.substringAfterLast('/')
-                if (name in files) File(new, name).outputStream().use { out ->
-                    while (true) {
-                        currentCoroutineContext().ensureActive()
-                        val n = tar.read(buffer)
-                        if (n < 0) break
-                        out.write(buffer, 0, n)
-                    }
-                }
-            }
-        }
-        if (new.list().orEmpty().toSet() != files) throw IOException("Files are missing")
-        if (!new.renameTo(dir)) throw IOException("Can't keep the files")
-    } finally {
-        new.deleteRecursively()
-    }
-}
 
 /** How loud [sound] is between [from] and [to]: 0 at -60 dB or less, 1 at -10 dB or more. */
 internal fun level(sound: FloatArray, from: Int, to: Int): Float {

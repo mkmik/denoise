@@ -184,7 +184,15 @@ fun TerminalTab(model: Model, connection: Connection, on: Link.On?, world: World
         }
     }
 
-    val keys = remember(screen) { Keys(screen::send, screen::send) { screen.vt } }
+    val reader = model.reader
+    val keys = remember(screen) { Keys(screen::send, screen::send, reader) { screen.vt } }
+    DisposableEffect(keys) { onDispose { reader.stop(keys) } }
+    // Not after the user leaves, and not into the microphone.
+    LaunchedEffect(keys, here, keys.reading, model.dictation.listening) { if (!here || model.dictation.listening) reader.stop(keys) }
+    LaunchedEffect(reader.problem) {
+        delay(6_000)
+        reader.problem = ""
+    }
     val resolver = LocalContext.current.contentResolver
     val pick = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri ->
         if (uri != null) keys.send { Image.read(uri, resolver) }
@@ -269,7 +277,7 @@ fun TerminalTab(model: Model, connection: Connection, on: Link.On?, world: World
     }
     Column(Modifier.fillMaxSize()) {
         // The padding comes before the size is taken, so that [fit] counts only the cells inside it.
-        Box(Modifier.weight(1f).fillMaxWidth().padding(2.dp).onSizeChanged { room = it }) {
+        Box(Modifier.weight(1f).fillMaxWidth().padding(2.dp).onSizeChanged { room = it }.then(if (keys.reading) Modifier.keepScreenOn() else Modifier)) {
             // Always there: Compose crashes when it is taken away while it has the keyboard.
             AndroidView({ KeyView(it, keys, model.numberRow).also { v -> keys.view = v } }, Modifier.size(1.dp))
             Picture(model, screen, ours, sizing, { if (interactive) overlayHeight else 0 }, textSize, openUrl) { if (interactive) screen.takeBack() else tapped++ }
@@ -280,6 +288,7 @@ fun TerminalTab(model: Model, connection: Connection, on: Link.On?, world: World
                 interactive && screen.taken -> "This terminal is in use on another screen. Tap it to get it back."
                 screen.sending -> "Sending the image…"
                 screen.imageProblem.isNotEmpty() -> screen.imageProblem
+                reader.problem.isNotEmpty() -> reader.problem
                 screen.attached -> if (tapped > 0 && !interactive) "You are only watching. Tap the eye below to interact." else ""
                 else -> screen.problem.ifEmpty { if (screen.vt == null) "Opening…" else "" }
             }
@@ -640,7 +649,7 @@ private fun MessageBox(message: MutableState<TextFieldValue>, dictation: Dictati
                         colors.onSurfaceVariant, fontStyle = FontStyle.Italic, style = style,
                     )
                 }
-                if (dictation.voice == Dictation.Voice.Ready) IconButton({
+                if (dictation.pack.state == Pack.State.Ready) IconButton({
                     when {
                         listening -> dictation.stop(message)
                         context.checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED -> dictation.listen(message)
@@ -662,7 +671,7 @@ private fun MessageBox(message: MutableState<TextFieldValue>, dictation: Dictati
 }
 
 /** Turns keys and text into what the program expects. */
-class Keys(private val send: (ByteArray) -> Unit, private val sendImage: (() -> Image) -> Unit, private val vt: () -> Vt?) {
+class Keys(private val send: (ByteArray) -> Unit, private val sendImage: (() -> Image) -> Unit, private val reader: Reader, private val vt: () -> Vt?) {
     var view: KeyView? = null
 
     /** Lets the user choose an image to send. */
@@ -690,6 +699,14 @@ class Keys(private val send: (ByteArray) -> Unit, private val sendImage: (() -> 
 
     fun paste(text: String) {
         send(vt()?.paste(text) ?: return)
+    }
+
+    /** Whether denoise reads this terminal aloud. */
+    val reading get() = reader.source === this
+
+    /** Reads aloud what is on the screen, or stops that. */
+    fun readAloud() {
+        if (reading) reader.stop(this) else vt()?.let { reader.read(this, it.copy()) }
     }
 
     /** Sends the image that [read] gets. It is called on another thread. */
