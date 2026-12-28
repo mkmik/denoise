@@ -76,10 +76,9 @@ class Terminals(private val scope: CoroutineScope, private val colors: () -> Ter
         if (interactive) last = connection to tab
     }
 
-    /** Disconnects the one of [connection] that was looked at the longest ago. */
-    fun makeRoom(connection: String) {
-        screens.list(of(connection)).firstOrNull { it.connected && !it.front }?.disconnect()
-    }
+    /** Disconnects the one of [connection] that was looked at the longest ago. Returns false if there is none. */
+    fun makeRoom(connection: String): Boolean =
+        screens.list(of(connection)).firstOrNull { it.connected && !it.front }?.disconnect() != null
 
     /** All of them, or those of one [connection]. */
     fun disconnect(connection: String? = null) = screens.list(of(connection)).forEach { it.disconnect() }
@@ -91,7 +90,7 @@ class Terminals(private val scope: CoroutineScope, private val colors: () -> Ter
     private fun of(connection: String?): (String) -> Boolean = { connection == null || it.startsWith("$connection ") }
 
     private companion object {
-        /** On one Mac, with dennet, [Mac.sizes] and a panel or a command, just within the 10 that sshd allows. */
+        /** On one Mac, with dennet and two [Panels], just within the 10 that sshd allows. What else needs one, now and then, makes room. */
         const val MAX = 7
     }
 }

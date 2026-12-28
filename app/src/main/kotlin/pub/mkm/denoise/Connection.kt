@@ -140,7 +140,11 @@ class Connection(private val model: Model, saved: Saved) {
 
     init {
         scope.launch {
-            link.collect { if (it !is Link.On) model.terminals.disconnect(id) }
+            link.collect {
+                if (it is Link.On) return@collect
+                model.terminals.disconnect(id)
+                model.panels.disconnect(id)
+            }
         }
     }
 
@@ -272,6 +276,7 @@ class Connection(private val model: Model, saved: Saved) {
     private fun forget() {
         world.value = World()
         model.terminals.clear(id)
+        model.panels.clear(id)
     }
 
     /** Ends it for good. */
@@ -304,7 +309,7 @@ class Connection(private val model: Model, saved: Saved) {
             var mac: Mac? = null
             try {
                 mac = withTimeoutOrNull(20_000) {
-                    Mac.connect(where, key.blob, key::sign, model.trusted(saved.address)) { withContext(Dispatchers.Main) { model.terminals.makeRoom(id) } }
+                    Mac.connect(where, key.blob, key::sign, model.trusted(saved.address)) { withContext(Dispatchers.Main) { if (!model.terminals.makeRoom(id)) model.panels.makeRoom(id) } }
                 } ?: throw IOException("${where.host} doesn't answer")
                 unreachable = false
                 model.noteKey(key.id) { it.copy(used = System.currentTimeMillis()) }

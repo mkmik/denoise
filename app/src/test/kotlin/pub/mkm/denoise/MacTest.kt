@@ -3,6 +3,8 @@ package pub.mkm.denoise
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.cancel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.take
@@ -16,7 +18,9 @@ import org.connectbot.sshlib.SshSigning
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotSame
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertSame
 import org.junit.Assert.assertThrows
 import org.junit.Assert.assertTrue
 import org.junit.Assume.assumeTrue
@@ -33,6 +37,8 @@ import java.security.KeyPairGenerator
 import java.security.Signature
 import java.security.spec.ECGenParameterSpec
 import java.util.Base64
+import java.util.concurrent.CopyOnWriteArrayList
+import kotlin.coroutines.coroutineContext
 import kotlin.random.Random
 
 /** Against a real sshd, which allows [MAX] sessions at a time. */
@@ -71,7 +77,9 @@ class MacTest {
         known.writeText("${key.public}\n")
         val port = ServerSocket(0).use { it.localPort }
         // Linux's nc needs -N to do what macOS's does: end when its input does. On macOS, -N is something else.
-        if (LINUX) File(dir.root, "nc").apply { writeText("#!/bin/sh\nexec /usr/bin/nc -N \"\$@\"\n") }.setExecutable(true)
+        val n = if (LINUX) "-N" else ""
+        // Android's Java knows no Unix sockets, so for those this takes a port instead of a path.
+        File(dir.root, "nc").apply { writeText("#!/bin/sh\n[ \"\$1\" = -U ] && set -- 127.0.0.1 \"\$2\"\nexec /usr/bin/nc $n \"\$@\"\n") }.setExecutable(true)
         val config = File(dir.root, "config").apply {
             writeText("Port $port\nListenAddress 127.0.0.1\nHostKey $host\nAuthorizedKeysFile $known\nMaxSessions $MAX\nStrictModes no\nUsePAM no\nPidFile ${dir.root}/pid\nSetEnv PATH=${dir.root}:/usr/bin:/bin\n")
         }
@@ -123,7 +131,72 @@ class MacTest {
         assertEquals(text, withTimeout(5_000) { String(stdout.receive()) })
     }
 
+    /** An Extension, whose panel says how many have connected so far, and then what a test tells it to. */
+    private class Extension : AutoCloseable {
+        private val server = ServerSocket(0)
+        val path = "${server.localPort}"
+        val clients = CopyOnWriteArrayList<Socket>()
+
+        init {
+            Thread {
+                while (true) {
+                    clients += runCatching { server.accept() }.getOrNull() ?: break
+                    say("""{"createSurface":{"surfaceId":"s","components":[{"id":"root","component":"Text","text":{"@path":"/t"}}],"dataModel":{"t":"${clients.size}"}}}""")
+                }
+            }.start()
+        }
+
+        fun say(line: String) = clients.last().getOutputStream().write("$line\n".toByteArray())
+
+        override fun close() {
+            server.close()
+            clients.forEach { it.close() }
+        }
+    }
+
     private fun test(body: suspend () -> Unit) = runBlocking { withTimeout(120_000) { body() } }
+
+    @Test
+    fun keepsTheLastPanels() = test {
+        val mac = connect()
+        val scope = CoroutineScope(coroutineContext + Job())
+        val panels = Panels(scope)
+        val extensions = listOf("a", "b", "c").associateWith { Extension() }
+        fun find(name: String) = panels.find("1", name, "s")
+        fun PanelState.text() = panel.text(Panel.ROOT, "text")
+        suspend fun PanelState.shows(text: String) = withTimeout(5_000) { while (!connected || text() != text) delay(10) }
+        suspend fun look(name: String, text: String) = find(name).also {
+            panels.use("1", name, it)
+            it.open(mac, extensions[name]!!.path, null)
+            it.shows(text)
+            it.leave()
+        }
+        try {
+            val a = look("a", "1")
+            val b = look("b", "1")
+            extensions["a"]!!.say("""{"updateDataModel":{"surfaceId":"s","path":"/t","value":"new"}}""")
+            a.shows("new")
+            find("c")
+            assertSame("a swipe past another one drops nothing", a, look("a", "new"))
+            assertEquals("it didn't connect again", 1, extensions["a"]!!.clients.size)
+
+            look("c", "1")
+            withTimeout(5_000) { while (b.connected) delay(10) }
+            assertNotSame(b, find("b"))
+            assertTrue(a.connected)
+
+            panels.disconnect("2")
+            assertTrue(a.active)
+            panels.disconnect("1")
+            withTimeout(5_000) { while (a.connected) delay(10) }
+            assertEquals("it keeps what it shows", "new", find("a").text())
+            look("a", "2")
+        } finally {
+            scope.cancel()
+            extensions.values.forEach { it.close() }
+            mac.disconnect()
+        }
+    }
 
     @Test
     fun movesToAnotherKey() = test {

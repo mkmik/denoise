@@ -7,6 +7,7 @@ import android.content.ClipboardManager
 import android.os.SystemClock
 import android.text.format.DateFormat
 import android.util.Log
+import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -36,6 +37,7 @@ import androidx.compose.material3.Tab as TabButton
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
@@ -55,6 +57,9 @@ import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
@@ -69,10 +74,53 @@ import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 import java.time.format.FormatStyle
 
-/** An Extension's panel on screen, kept up to date while [follow] runs. */
-private class PanelState(private val surface: String, val act: (Panel.Click) -> Unit) {
+/** The panels looked at last. They stay connected, so that going back to one is instant. */
+class Panels(private val scope: CoroutineScope) {
+    private val panels = Recent<PanelState>(MAX, { true }, { it.disconnect() })
+
+    /** The panel of the tab with id [tab] on the [connection] with that id: the one from before, or a new one for [surface]. */
+    fun find(connection: String, tab: String, surface: String): PanelState =
+        panels.list { it == "$connection $tab" }.firstOrNull() ?: PanelState(surface, scope)
+
+    /** The user looks at it now. Only this counts, so that a swipe past a panel drops no other. */
+    fun use(connection: String, tab: String, panel: PanelState) {
+        panels.get("$connection $tab") { panel }
+    }
+
+    /** Disconnects one of [connection] that nobody looks at. */
+    fun makeRoom(connection: String) {
+        panels.list(of(connection)).firstOrNull { it.active && !it.front }?.disconnect()
+    }
+
+    /** All of them, or those of one [connection]. They keep what they show. */
+    fun disconnect(connection: String? = null) = panels.list(of(connection)).forEach { it.disconnect() }
+    fun clear(connection: String) = panels.clear(of(connection))
+
+    private fun of(connection: String?): (String) -> Boolean = { connection == null || it.startsWith("$connection ") }
+
+    private companion object {
+        /** Each takes one of the sessions that sshd allows; see [Terminals]. */
+        const val MAX = 2
+    }
+}
+
+/** An Extension's panel. Everything runs on the main thread. */
+class PanelState(private val surface: String, private val scope: CoroutineScope) {
     var panel = Panel(surface)
         private set
+
+    /** How far the user scrolled. */
+    val scroll = ScrollState(0)
+
+    /** Why it isn't connected. */
+    var note by mutableStateOf("Opening…")
+
+    /** Whether the user is looking at it. */
+    var front = false
+        private set
+    private var to: Triple<Mac, String, String?>? = null
+    private var job: Job? = null
+    val active get() = job?.isActive == true
 
     /** Goes up when the panel changes. */
     var version by mutableIntStateOf(0)
@@ -84,7 +132,42 @@ private class PanelState(private val surface: String, val act: (Panel.Click) -> 
         if (connected) out.trySend(message)
     }
 
-    suspend fun follow(mac: Mac, endpoint: String, via: String?) = coroutineScope {
+    /** The user looks at it. Connects to the Extension's socket, on the [mac] or [via] it, and stays connected. */
+    fun open(mac: Mac, endpoint: String, via: String?) {
+        front = true
+        val new = Triple(mac, endpoint, via)
+        if (active && new == to) return
+        to = new
+        val old = job
+        job = scope.launch {
+            old?.cancelAndJoin()
+            while (true) {
+                note = try {
+                    follow(mac, endpoint, via)
+                    "The Extension hung up. Trying again…"
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (e: Exception) {
+                    Log.w(TAG, "panel", e)
+                    e.message ?: e.toString()
+                }
+                if (!front) break
+                delay(2_000)
+            }
+        }
+    }
+
+    /** The user looks at something else. It stays connected. */
+    fun leave() {
+        front = false
+    }
+
+    fun disconnect() {
+        job?.cancel()
+        note = "Opening…"
+    }
+
+    private suspend fun follow(mac: Mac, endpoint: String, via: String?) = coroutineScope {
         while (out.tryReceive().isSuccess) { }
         mac.socket(endpoint, via).use { s ->
             // The old one stays on screen until the new one is described.
@@ -120,27 +203,23 @@ private class PanelState(private val surface: String, val act: (Panel.Click) -> 
 
 /** A tab that an Extension draws. */
 @Composable
-fun PanelTab(on: Link.On?, world: World, tab: Tab, active: Boolean, open: (Space, Tab?) -> Unit, openTab: (String) -> Unit, openUrl: (String) -> Unit) {
+fun PanelTab(model: Model, connection: Connection, on: Link.On?, world: World, tab: Tab, active: Boolean, open: (Space, Tab?) -> Unit, openTab: (String) -> Unit, openUrl: (String) -> Unit) {
     val context = LocalContext.current
     val endpoint = world.extensions["${tab.ns}/${tab.extension}"]?.endpoint
     val via = world.ssh(tab.ns)
-    var note by remember { mutableStateOf("Opening…") }
+    val state = remember(tab.id) { model.panels.find(connection.id, tab.id, tab.name) }
     // When the user last clicked something that the Extension does.
     var clicked by remember(tab.name) { mutableStateOf<Long?>(null) }
-    lateinit var state: PanelState
-    state = remember(tab.name) {
-        PanelState(tab.name) { click ->
-            if (click.event != null) {
-                clicked = SystemClock.elapsedRealtime()
-                return@PanelState state.send(click.event)
-            }
-            when (click.function) {
-                "openUrl" -> openUrl(click.args.optString("url"))
-                "copyText" -> context.getSystemService(ClipboardManager::class.java)
-                    .setPrimaryClip(ClipData.newPlainText("panel", click.args.optString("text")))
-                "focusSurface" -> openTab("${tab.ns}/${click.args.optString("ref").removePrefix("surface/")}")
-                else -> note = "denoise can't do ${click.function}"
-            }
+    val act: (Panel.Click) -> Unit = { click ->
+        if (click.event != null) {
+            clicked = SystemClock.elapsedRealtime()
+            state.send(click.event)
+        } else when (click.function) {
+            "openUrl" -> openUrl(click.args.optString("url"))
+            "copyText" -> context.getSystemService(ClipboardManager::class.java)
+                .setPrimaryClip(ClipData.newPlainText("panel", click.args.optString("text")))
+            "focusSurface" -> openTab("${tab.ns}/${click.args.optString("ref").removePrefix("surface/")}")
+            else -> state.note = "denoise can't do ${click.function}"
         }
     }
     // An Extension may ask to show something once a click's work is done, such as the Space of a new
@@ -155,29 +234,19 @@ fun PanelTab(on: Link.On?, world: World, tab: Tab, active: Boolean, open: (Space
         }
         handled = tab.show
     }
-    LaunchedEffect(on, endpoint, active) {
-        if (!active || on == null) return@LaunchedEffect
+    DisposableEffect(state) { onDispose { state.leave() } }
+    LaunchedEffect(on, endpoint, via, active) {
+        if (!active) return@LaunchedEffect state.leave()
+        model.panels.use(connection.id, tab.id, state)
         if (endpoint == null) {
-            note = "The Extension ${tab.extension} is not there"
-            return@LaunchedEffect
-        }
-        while (true) {
-            try {
-                state.follow(on.mac, endpoint, via)
-                note = "The Extension hung up. Trying again…"
-            } catch (e: CancellationException) {
-                throw e
-            } catch (e: Exception) {
-                Log.w(TAG, "panel", e)
-                note = e.message ?: e.toString()
-            }
-            delay(2_000)
-        }
+            state.disconnect()
+            state.note = "The Extension ${tab.extension} is not there"
+        } else if (on != null) state.open(on.mac, endpoint, via)
     }
-    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(12.dp), Arrangement.spacedBy(8.dp)) {
-        if (!state.connected) Text(note, style = MaterialTheme.typography.bodySmall)
+    Column(Modifier.fillMaxSize().verticalScroll(state.scroll).padding(12.dp), Arrangement.spacedBy(8.dp)) {
+        if (!state.connected) Text(state.note, style = MaterialTheme.typography.bodySmall)
         state.version // Reading this draws the panel again when it changes.
-        if (state.panel.ready) Column(Modifier.alpha(if (state.connected) 1f else 0.5f)) { Component(state, state.version, Panel.ROOT, world, tab.ns) }
+        if (state.panel.ready) Column(Modifier.alpha(if (state.connected) 1f else 0.5f)) { Component(state, act, state.version, Panel.ROOT, world, tab.ns) }
     }
 }
 
@@ -212,12 +281,12 @@ private fun Label(text: String) {
  */
 @OptIn(ExperimentalLayoutApi::class, ExperimentalMaterial3Api::class)
 @Composable
-private fun Component(ui: PanelState, version: Int, part: Panel.Part, world: World, ns: String, depth: Int = 0, onClick: (() -> Unit)? = null) {
+private fun Component(ui: PanelState, act: (Panel.Click) -> Unit, version: Int, part: Panel.Part, world: World, ns: String, depth: Int = 0, onClick: (() -> Unit)? = null) {
     // A component may, by mistake, contain itself.
     if (depth > 40) return
     val panel = ui.panel
-    val draw: @Composable (Panel.Part) -> Unit = { key(it) { Component(ui, version, it, world, ns, depth + 1) } }
-    val click = onClick ?: panel.click(part)?.let { { ui.act(panel.click(part)!!) } }
+    val draw: @Composable (Panel.Part) -> Unit = { key(it) { Component(ui, act, version, it, world, ns, depth + 1) } }
+    val click = onClick ?: panel.click(part)?.let { { act(panel.click(part)!!) } }
     val enabled = ui.connected
     when (val kind = panel.kind(part)) {
         "Text" -> Text(
@@ -329,12 +398,12 @@ private fun Component(ui: PanelState, version: Int, part: Panel.Part, world: Wor
             }
         }
         "Icon" -> panel.text(part, "name").let { name -> Text(ICONS[name] ?: name, Modifier.semantics { contentDescription = name }) }
-        "Image", "Video", "AudioPlayer" -> TextButton({ ui.act(Panel.Click(null, "openUrl", JSONObject().put("url", panel.text(part, "url")))) }) {
+        "Image", "Video", "AudioPlayer" -> TextButton({ act(Panel.Click(null, "openUrl", JSONObject().put("url", panel.text(part, "url")))) }) {
             Text((if (kind == "Image") "🖼 " else "▶ ") + panel.text(part, "description").ifEmpty { if (kind == "Image") "Picture" else if (kind == "Video") "Video" else "Sound" })
         }
         "Modal" -> {
             var open by remember { mutableStateOf(false) }
-            panel.child(part, "trigger")?.let { key(it) { Component(ui, version, it, world, ns, depth + 1) { open = true } } }
+            panel.child(part, "trigger")?.let { key(it) { Component(ui, act, version, it, world, ns, depth + 1) { open = true } } }
             if (open) AlertDialog(
                 { open = false }, { TextButton({ open = false }) { Text("Close") } },
                 text = { Column(Modifier.verticalScroll(rememberScrollState())) { panel.child(part, "content")?.let { draw(it) } } },
@@ -369,7 +438,7 @@ private fun Component(ui: PanelState, version: Int, part: Panel.Part, world: Wor
         "SurfaceLink" -> {
             val ref = panel.text(part, "surface").removePrefix("surface/")
             val tab = world.tabs["$ns/$ref"]
-            TextButton({ ui.act(Panel.Click(null, "focusSurface", JSONObject().put("ref", ref))) }, enabled = tab != null) {
+            TextButton({ act(Panel.Click(null, "focusSurface", JSONObject().put("ref", ref))) }, enabled = tab != null) {
                 if (panel.flag(part, "showState")) Dot(tab?.let(world::dot))
                 Text(panel.text(part, "label").ifEmpty { tab?.let(world::title) ?: ref })
             }

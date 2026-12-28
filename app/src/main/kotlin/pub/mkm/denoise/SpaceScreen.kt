@@ -105,7 +105,7 @@ fun SpaceScreen(
                     val active = visible && pager.settledPage == i
                     when {
                         tab.web != null -> WebTab(on, world, tab)
-                        tab.extension.isNotEmpty() -> PanelTab(on, world, tab, active, open, openTab, openUrl)
+                        tab.extension.isNotEmpty() -> PanelTab(model, connection, on, world, tab, active, open, openTab, openUrl)
                         else -> TerminalTab(model, connection, on, world, tab, active, sizing, openUrl)
                     }
                 }
