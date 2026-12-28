@@ -13,7 +13,7 @@ This is about scripts, and about commands that tests start:
 - If there is no common way, check which system it is, and handle both.
 - Run the tests on the system you have. If you couldn't try the other one, say so.
 
-How to build and run the tests is in [README.md](README.md#build).
+How to build and run the tests is in [docs/src/contribute/build.md](docs/src/contribute/build.md).
 
 ## Commit messages are the changelog
 

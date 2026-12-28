@@ -1,0 +1,17 @@
+/* Screenshots are as wide as a phone, not as wide as the page. A click shows them large. */
+.content .checkbox-label:has(> img) {
+    display: inline-block;
+    vertical-align: top;
+}
+.content .checkbox-label > img {
+    width: 270px;
+    margin: 0.5em 1em 0.5em 0;
+    border: 1px solid var(--table-border-color);
+    border-radius: 12px;
+}
+.content svg.diagram {
+    display: block;
+    width: 100%;
+    max-width: 640px;
+    margin: 1.5em 0;
+}
