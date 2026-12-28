@@ -702,6 +702,17 @@ class Keys(private val send: (ByteArray) -> Unit, private val vt: () -> Vt?) {
 }
 
 /**
+ * What to do to turn [old], which is in the terminal already, into [new]: how many characters to take
+ * away at the end, and what to type then.
+ */
+fun retype(old: String, new: String): Pair<Int, String> {
+    var same = old.commonPrefixWith(new).length
+    // Not in the middle of a character that takes two chars, such as an emoji.
+    if (same > 0 && old[same - 1].isHighSurrogate()) same--
+    return old.codePointCount(same, old.length) to new.substring(same)
+}
+
+/**
  * Takes what is typed straight into the terminal. It asks the keyboard not to correct anything.
  * [numberRow] says that the field is a visible password, for which keyboards such as Gboard add a row of numbers.
  */
@@ -719,8 +730,29 @@ class KeyView(context: Context, private val keys: Keys, private val numberRow: B
 
     override fun onCheckIsTextEditor() = true
     override fun onCreateInputConnection(info: EditorInfo) = object : BaseInputConnection(this, false) {
+        /** The word that the keyboard is still working on. The terminal has it already. */
+        private var word = ""
+
+        private fun change(text: String) {
+            val (back, rest) = retype(word, text)
+            repeat(back) { keys.press(Vt.Key.BACKSPACE) }
+            if (rest.isNotEmpty()) keys.type(rest)
+        }
+
+        override fun setComposingText(text: CharSequence, newCursorPosition: Int): Boolean {
+            change(text.toString())
+            word = text.toString()
+            return true
+        }
+
+        override fun finishComposingText(): Boolean {
+            word = ""
+            return true
+        }
+
         override fun commitText(text: CharSequence, newCursorPosition: Int): Boolean {
-            keys.type(text.toString())
+            change(text.toString())
+            word = ""
             return true
         }
 
@@ -729,15 +761,18 @@ class KeyView(context: Context, private val keys: Keys, private val numberRow: B
             return true
         }
 
+        override fun deleteSurroundingTextInCodePoints(before: Int, after: Int) = deleteSurroundingText(before, after)
+
         override fun performEditorAction(action: Int): Boolean {
             keys.press(Vt.Key.ENTER)
             return true
         }
     }.also {
-        // Not plain text without the row: keyboards then hold a word back until it is finished. With TYPE_NULL they send each key.
-        info.inputType = if (!numberRow) InputType.TYPE_NULL
-        else InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_VISIBLE_PASSWORD or InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS
-        info.imeOptions = EditorInfo.IME_ACTION_NONE or EditorInfo.IME_FLAG_NO_FULLSCREEN or EditorInfo.IME_FLAG_NO_EXTRACT_UI
+        // Not TYPE_NULL without the row: Gboard takes that for a visible password too, and shows the row.
+        info.inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS or
+            if (numberRow) InputType.TYPE_TEXT_VARIATION_VISIBLE_PASSWORD else InputType.TYPE_TEXT_VARIATION_NORMAL
+        // Keyboards learn words from plain text, and people type passwords in terminals.
+        info.imeOptions = EditorInfo.IME_FLAG_NO_PERSONALIZED_LEARNING or EditorInfo.IME_ACTION_NONE or EditorInfo.IME_FLAG_NO_FULLSCREEN or EditorInfo.IME_FLAG_NO_EXTRACT_UI
     }
 
     override fun onKeyDown(keyCode: Int, event: KeyEvent) = keys.down(event) || super.onKeyDown(keyCode, event)

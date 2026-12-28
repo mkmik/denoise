@@ -68,4 +68,17 @@ class InputTest {
         assertEquals(3, places(411.dp, 60.dp))
         assertEquals(SpecialKey.entries.size, places(3000.dp, 48.dp))
     }
+
+    @Test
+    fun aWordGrowsInTheTerminalWhileItIsTyped() {
+        assertEquals(0 to "l", retype("", "l"))
+        assertEquals(0 to "s", retype("l", "ls"))
+        // The keyboard is done with it, and adds a space.
+        assertEquals(0 to "", retype("ls", "ls"))
+        assertEquals(0 to " ", retype("ls", "ls "))
+        assertEquals(1 to "", retype("ls", "l"))
+        assertEquals(2 to "he", retype("teh", "the"))
+        // Emoji are one character each, also when they start with the same char.
+        assertEquals(1 to "😁", retype("a😀", "a😁"))
+    }
 }
