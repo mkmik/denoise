@@ -3,10 +3,14 @@ package pub.mkm.denoise
 import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.Paint
+import android.graphics.Path
 import android.graphics.Rect
 import android.graphics.RectF
 import android.graphics.Typeface
 import kotlin.math.ceil
+import kotlin.math.max
+import kotlin.math.min
+import kotlin.math.roundToInt
 
 private val LINK = Regex("(?:https?://|file:///)[^\\s<>\"'`│|]+")
 
@@ -33,6 +37,12 @@ class Vt(cols: Int, rows: Int, textSize: Float, private var face: Face, colors: 
     var cellH = 0
         private set
     private var ascent = 0f
+
+    /** How thick [Lines] are, in pixels: as an underline, rounded up, like in Ghostty. */
+    private var thin = 1
+
+    /** Where an underline starts, from the top of its row. Some fonts want it in the next row, which would paint over it. */
+    private var underline = 0
     val textSize get() = paint.textSize
 
     /** A new one each time the size changes, or after a [rest]. */
@@ -71,6 +81,9 @@ class Vt(cols: Int, rows: Int, textSize: Float, private var face: Face, colors: 
         cellW = w
         cellH = h
         ascent = -paint.fontMetrics.ascent
+        // The bit less is for sizes that a float can't hold exactly.
+        thin = max(1, ceil(paint.underlineThickness - 0.001f).toInt())
+        underline = min((ascent + paint.underlinePosition).roundToInt(), cellH - thin)
         check(resize(handle, cols, rows, cellW, cellH)) { "libghostty-vt: no memory" }
         this.cols = cols
         this.rows = rows
@@ -169,16 +182,70 @@ class Vt(cols: Int, rows: Int, textSize: Float, private var face: Face, colors: 
             paint.typeface = symbol ?: if (bold && face.bold != null) face.bold else face.regular
             paint.isFakeBoldText = bold && face.bold == null && symbol == null
             paint.textSkewX = if (flags and ITALIC != 0) -0.2f else 0f
-            paint.isUnderlineText = flags and UNDERLINE != 0
+            if (flags and UNDERLINE != 0) canvas.drawRect((x * cellW).toFloat(), top + underline, ((x + 1) * cellW).toFloat(), top + underline + thin, paint)
             paint.isStrikeThruText = flags and STRIKE != 0
+            val drawn = flags and MORE == 0 && drawLines(cp, x * cellW, y * cellH)
             val text = when {
-                cp == 0 -> " "
+                cp == 0 || drawn -> if (flags and STRIKE == 0) continue else " "
                 flags and MORE != 0 -> grapheme(handle, x, y).let { String(it, 0, it.size) }
                 else -> String(Character.toChars(cp))
             }
             canvas.drawText(text, (x * cellW).toFloat(), top + ascent, paint)
         }
         drawImages(top, overText = true)
+    }
+
+    /** Draws [char] as Ghostty does, in the paint's color, if it is one of [Lines]. Its cell's corner is at [left], [top]. */
+    private fun drawLines(char: Int, left: Int, top: Int): Boolean {
+        if (char !in 0x2500..0x259f) return false
+        val alpha = paint.alpha
+        paint.alpha = alpha * Lines.shade(char) / 255
+        val boxes = Lines.boxes(char, cellW, cellH, thin) { x0, y0, x1, y1 ->
+            canvas.drawRect((left + x0).toFloat(), (top + y0).toFloat(), (left + x1).toFloat(), (top + y1).toFloat(), paint)
+        }
+        paint.alpha = alpha
+        if (!boxes) drawCurve(char, left.toFloat(), top.toFloat())
+        return true
+    }
+
+    /** A round corner, or a line from corner to corner: arc() and lightDiagonal…() in Ghostty's box.zig. */
+    private fun drawCurve(char: Int, left: Float, top: Float) {
+        val w = cellW.toFloat()
+        val h = cellH.toFloat()
+        val path = Path()
+        if (char <= 0x2570) {
+            val x = max(0, cellW - thin) / 2 + thin / 2f
+            val y = max(0, cellH - thin) / 2 + thin / 2f
+            // Where the lines go: ╭ and ╰ to the right, ╭ and ╮ down.
+            val dx = if (char == 0x256d || char == 0x2570) 1 else -1
+            val dy = if (char <= 0x256e) 1 else -1
+            val r = min(w, h) / 2
+            path.moveTo(x, if (dy > 0) h else 0f)
+            path.lineTo(x, y + dy * r)
+            path.cubicTo(x, y + dy * r / 4, x + dx * r / 4, y, x + dx * r, y)
+            path.lineTo(if (dx > 0) w else 0f, y)
+        } else {
+            // A bit over the corners, so that the ends are not cut.
+            val sx = min(1f, w / h) / 2
+            val sy = min(1f, h / w) / 2
+            if (char != 0x2572) {
+                path.moveTo(w + sx, -sy)
+                path.lineTo(-sx, h + sy)
+            }
+            if (char != 0x2571) {
+                path.moveTo(-sx, -sy)
+                path.lineTo(w + sx, h + sy)
+            }
+        }
+        canvas.save()
+        // The rows above and below are not drawn again with this one.
+        canvas.clipRect(0f, top, (cols * cellW).toFloat(), top + h)
+        canvas.translate(left, top)
+        paint.style = Paint.Style.STROKE
+        paint.strokeWidth = thin.toFloat()
+        canvas.drawPath(path, paint)
+        paint.style = Paint.Style.FILL
+        canvas.restore()
     }
 
     /** Whether the newest lines are in view. */

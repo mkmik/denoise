@@ -79,5 +79,22 @@ class ImagesCheck : Instrumentation() {
         expect("one of many", Color.GREEN, 0, 0)
         val ms = (System.nanoTime() - start) / 1_000_000
         check(ms < 5_000) { "Many images took $ms ms" }
+
+        // Ghostty's lines: in the middle of the cell, and joined with a round corner.
+        write("\u001b_Ga=d,d=A\u001b\\\u001b[2J\u001b[H\u001b[38;2;255;0;0m╭─\r\n│")
+        val middle = vt.cellW / 2
+        expect("the line", Color.RED, vt.cellW, h / 2)
+        expect("the line's other end", Color.RED, 2 * vt.cellW - 1, h / 2)
+        expect("the corner's right end", Color.RED, vt.cellW - 1, h / 2)
+        expect("the corner's lower end", Color.RED, middle, h - 1)
+        expect("the line below the corner", Color.RED, middle, h)
+        expect("outside the corner", Color.BLACK, 0, 0)
+
+        // An underline stays when the row below is drawn, also with a font that wants it down there.
+        Vt(4, 2, 54f, checkNotNull(Faces(targetContext).inconsolata), null).use { small ->
+            small.write("\u001b[38;2;255;0;0;4m \r\n\u001b[0m ".toByteArray(), 0)
+            small.draw()
+            check((0 until small.cellH).any { small.bitmap.getPixel(0, it) == Color.RED }) { "no underline" }
+        }
     }
 }
