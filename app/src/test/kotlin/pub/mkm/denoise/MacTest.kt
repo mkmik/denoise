@@ -286,16 +286,19 @@ class MacTest {
     }
 
     @Test
-    fun uploadsAnImage() = test {
+    fun uploadsAFile() = test {
         val mac = connect()
         val folder = File(dir.root, "it's here").apply { mkdir() }
         // Larger than what SSH lets us send before the other side has read some.
         val bytes = Random(1).nextBytes(5 shl 20)
-        val file = File(mac.upload(Image(bytes, "png"), folder = folder.path)!!)
+        val file = File(mac.upload(Attachment(bytes, "image.png"), folder = folder.path)!!)
         assertEquals("image.png", file.name)
         assertArrayEquals(bytes, file.readBytes())
         assertEquals("rw-------", PosixFilePermissions.toString(Files.getPosixFilePermissions(file.toPath())))
-        assertNull("no such folder", mac.upload(Image(bytes, "png"), folder = "/dev/null"))
+        assertNull("no such folder", mac.upload(Attachment(bytes, "image.png"), folder = "/dev/null"))
+        val empty = File(mac.upload(Attachment(ByteArray(0), "empty.txt"), folder = folder.path)!!)
+        assertEquals("empty.txt", empty.name)
+        assertEquals(0L, empty.length())
         assertEquals("the connection survives that", "hi", mac.run("echo hi"))
         assertNull(mac.run("false", input = bytes))
         assertFalse(mac.dropped.isCompleted)

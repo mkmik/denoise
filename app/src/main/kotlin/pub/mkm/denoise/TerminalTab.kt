@@ -5,6 +5,7 @@ import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
 import android.content.pm.PackageManager
+import android.net.Uri
 import android.os.Bundle
 import android.text.InputType
 import android.view.KeyEvent
@@ -21,8 +22,12 @@ import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.content.ReceiveContentListener
+import androidx.compose.foundation.content.consume
+import androidx.compose.foundation.content.contentReceiver
 import androidx.compose.foundation.gestures.Orientation
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
@@ -43,6 +48,10 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.foundation.text.input.TextFieldLineLimits
+import androidx.compose.foundation.text.input.TextFieldState
+import androidx.compose.foundation.text.input.clearText
+import androidx.compose.foundation.text.input.rememberTextFieldState
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
@@ -57,7 +66,6 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.MutableState
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
@@ -100,14 +108,16 @@ import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.onLongClick
+import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontStyle
-import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
+import java.io.IOException
+import java.lang.ref.Reference
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.first
@@ -136,7 +146,7 @@ fun TerminalTab(model: Model, connection: Connection, on: Link.On?, world: World
     val interactive = model.interacts(connection.id, tab.id)
     val ours = interactive && !screen.taken
     var composing by rememberSaveable { mutableStateOf(false) }
-    val message = rememberSaveable(stateSaver = TextFieldValue.Saver) { mutableStateOf(TextFieldValue()) }
+    val message = rememberTextFieldState()
     var room by remember { mutableStateOf(IntSize.Zero) }
     val density = LocalDensity.current
     val textSize = with(density) { model.font.sp.toPx() }
@@ -194,13 +204,14 @@ fun TerminalTab(model: Model, connection: Connection, on: Link.On?, world: World
         reader.problem = ""
     }
     val resolver = LocalContext.current.contentResolver
-    val pick = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri ->
-        if (uri != null) keys.send { Image.read(uri, resolver) }
-    }
-    keys.pick = { pick.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) }
-    LaunchedEffect(screen.imageProblem) {
+    val send = { uri: Uri? -> if (uri != null) keys.send { Attachment.read(uri, resolver) } }
+    val pickImage = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia(), send)
+    val pickFile = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument(), send)
+    keys.pickFile = { pickFile.launch(arrayOf("*/*")) }
+    keys.pickImage = { pickImage.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) }
+    LaunchedEffect(screen.sendProblem) {
         delay(6_000)
-        screen.imageProblem = ""
+        screen.sendProblem = ""
     }
     val messageFocus = remember { FocusRequester() }
     val keyboard = LocalSoftwareKeyboardController.current
@@ -286,8 +297,8 @@ fun TerminalTab(model: Model, connection: Connection, on: Link.On?, world: World
                 session == null -> "This terminal is gone"
                 !session.running -> "This terminal is not running (${session.phase})"
                 interactive && screen.taken -> "This terminal is in use on another screen. Tap it to get it back."
-                screen.sending -> "Sending the image…"
-                screen.imageProblem.isNotEmpty() -> screen.imageProblem
+                screen.sending -> "Sending the file…"
+                screen.sendProblem.isNotEmpty() -> screen.sendProblem
                 reader.problem.isNotEmpty() -> reader.problem
                 screen.attached -> if (tapped > 0 && !interactive) "You are only watching. Tap the eye below to interact." else ""
                 else -> screen.problem.ifEmpty { if (screen.vt == null) "Opening…" else "" }
@@ -311,10 +322,10 @@ fun TerminalTab(model: Model, connection: Connection, on: Link.On?, world: World
                             }
                         },
                     )
-                    if (interactive && composing) MessageBox(message, model.dictation, here, messageFocus, screen.attached && !screen.sending) {
-                        if (message.value.text.isNotEmpty()) keys.paste(message.value.text)
+                    if (interactive && composing) MessageBox(message, keys, model.dictation, here, messageFocus, screen.attached && !screen.sending) {
+                        if (message.text.isNotEmpty()) keys.paste(message.text.toString())
                         keys.press(Vt.Key.ENTER)
-                        message.value = TextFieldValue()
+                        message.clearText()
                     }
                 }
             }
@@ -579,10 +590,12 @@ private fun CopyDialog(text: String, onDone: () -> Unit) {
 
 /**
  * Where you write or dictate a longer message, with the keyboard's corrections, before it goes to
- * the terminal. The microphone goes off when the user is no longer [here], or closes the box.
+ * the terminal. Images and files don't wait for the message: they go to the terminal at once.
+ * The microphone goes off when the user is no longer [here], or closes the box.
  */
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
-private fun MessageBox(message: MutableState<TextFieldValue>, dictation: Dictation, here: Boolean, focus: FocusRequester, enabled: Boolean, onSend: () -> Unit) {
+private fun MessageBox(message: TextFieldState, keys: Keys, dictation: Dictation, here: Boolean, focus: FocusRequester, enabled: Boolean, onSend: () -> Unit) {
     val busy = dictation.into === message
     val listening = busy && dictation.listening
     // The user tapped send while dictating, so the message goes as soon as all the text is there.
@@ -599,6 +612,20 @@ private fun MessageBox(message: MutableState<TextFieldValue>, dictation: Dictati
         if (it) dictation.listen(message) else dictation.problem = "Android doesn't let denoise use the microphone. You can change that in Android's settings."
     }
     val context = LocalContext.current
+    var attaching by rememberSaveable { mutableStateOf(false) }
+    // From the field's own "Paste", or from the keyboard. What is left is text, which the field takes itself.
+    val images = remember(keys, context) {
+        ReceiveContentListener { content ->
+            content.consume { item ->
+                Attachment.isImage(item, context.contentResolver).also {
+                    if (it) keys.send {
+                        // Android lets us read an image from the keyboard as long as [content] is around.
+                        try { Attachment.read(item.uri, context.contentResolver) } finally { Reference.reachabilityFence(content) }
+                    }
+                }
+            }
+        }
+    }
     val silent by remember(dictation) { derivedStateOf { dictation.levels.size == Dictation.LEVELS && dictation.levels.all { it == 0f } } }
     val status = when {
         listening && dictation.guess == null -> "Listening… The text comes in a moment."
@@ -627,25 +654,36 @@ private fun MessageBox(message: MutableState<TextFieldValue>, dictation: Dictati
                     drawLine(colors.primary, Offset(x, size.height / 2 - half), Offset(x, size.height / 2 + half + 0.1f), wide, StrokeCap.Round)
                 }
             }
+            // Not a menu: that would take the focus, and close the keyboard.
+            if (attaching) Row(Modifier.padding(horizontal = 4.dp)) {
+                val choices = listOf("Paste image" to { keys.pasteImage(context) }, "Image" to { keys.pickImage() }, "File" to { keys.pickFile() })
+                for ((name, action) in choices) TextButton({
+                    attaching = false
+                    action()
+                }, enabled = enabled) { Text(name, maxLines = 1) }
+            }
             Row(verticalAlignment = Alignment.Bottom) {
+                IconButton({ attaching = !attaching }, Modifier.semantics { selected = attaching }) {
+                    Icon(painterResource(R.drawable.attach), "Attach", tint = if (attaching) colors.primary else colors.onSurfaceVariant)
+                }
                 Column(Modifier.weight(1f)) {
                     BasicTextField(
-                        value = message.value,
-                        onValueChange = { dictation.edit(message, it) },
-                        modifier = Modifier.fillMaxWidth().padding(12.dp).focusRequester(focus),
+                        state = message,
+                        modifier = Modifier.fillMaxWidth().contentReceiver(images).padding(top = 12.dp, end = 12.dp, bottom = 12.dp).focusRequester(focus),
+                        inputTransformation = { dictation.edited(message, originalText.toString(), asCharSequence().toString()) },
                         textStyle = style.copy(color = colors.onSurface),
-                        maxLines = 6,
+                        lineLimits = TextFieldLineLimits.MultiLine(maxHeightInLines = 6),
                         cursorBrush = SolidColor(colors.primary),
-                        decorationBox = { field ->
+                        decorator = { field ->
                             Box {
-                                if (message.value.text.isEmpty()) Text("Message", color = colors.onSurfaceVariant, maxLines = 1, style = style)
+                                if (message.text.isEmpty()) Text("Message", color = colors.onSurfaceVariant, maxLines = 1, style = style)
                                 field()
                             }
                         },
                     )
                     val guess = dictation.guess
                     if (busy && !guess.isNullOrEmpty()) Text(
-                        guess, Modifier.padding(start = 12.dp, end = 12.dp, bottom = 12.dp),
+                        guess, Modifier.padding(end = 12.dp, bottom = 12.dp),
                         colors.onSurfaceVariant, fontStyle = FontStyle.Italic, style = style,
                     )
                 }
@@ -671,11 +709,12 @@ private fun MessageBox(message: MutableState<TextFieldValue>, dictation: Dictati
 }
 
 /** Turns keys and text into what the program expects. */
-class Keys(private val send: (ByteArray) -> Unit, private val sendImage: (() -> Image) -> Unit, private val reader: Reader, private val vt: () -> Vt?) {
+class Keys(private val send: (ByteArray) -> Unit, private val sendFile: (() -> Attachment) -> Unit, private val reader: Reader, private val vt: () -> Vt?) {
     var view: KeyView? = null
 
-    /** Lets the user choose an image to send. */
-    var pick: () -> Unit = {}
+    /** Lets the user choose an image to send, or any file. */
+    var pickImage: () -> Unit = {}
+    var pickFile: () -> Unit = {}
 
     /** Ctrl and Alt from the key row, for the next key. */
     var held by mutableIntStateOf(0)
@@ -709,8 +748,14 @@ class Keys(private val send: (ByteArray) -> Unit, private val sendImage: (() -> 
         if (reading) reader.stop(this) else vt()?.let { reader.read(this, it.copy()) }
     }
 
-    /** Sends the image that [read] gets. It is called on another thread. */
-    fun send(read: () -> Image) = sendImage(read)
+    /** Sends the file that [read] gets. It is called on another thread. */
+    fun send(read: () -> Attachment) = sendFile(read)
+
+    /** Sends the image on the clipboard, or says that there is none. */
+    fun pasteImage(context: Context) {
+        val uri = Attachment.copied(context)
+        send { Attachment.read(uri ?: throw IOException("There is no image on the clipboard."), context.contentResolver) }
+    }
 
     /** A key of a real keyboard, or one the on-screen keyboard sends as a key. */
     fun down(event: KeyEvent): Boolean {
@@ -806,7 +851,7 @@ class KeyView(context: Context, private val keys: Keys, private val numberRow: B
             if (flags and InputConnection.INPUT_CONTENT_GRANT_READ_URI_PERMISSION != 0) content.requestPermission()
             keys.send {
                 try {
-                    Image.read(content.contentUri, context.contentResolver)
+                    Attachment.read(content.contentUri, context.contentResolver)
                 } finally {
                     content.releasePermission()
                 }

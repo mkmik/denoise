@@ -16,4 +16,5 @@ To close the box, tap the speech bubble again.
 
 You can also speak instead of typing. See [Dictate a message](dictation.md).
 
-To add a screenshot or a photo, see [Send an image](images.md).
+To add a screenshot, a photo or another file, tap the **plus**. See
+[Send an image or a file](images.md).

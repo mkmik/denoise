@@ -28,8 +28,8 @@ anywhere.
 - A link only opens after you tap it and say yes. denoise shows the whole address.
   It only opens web and mail addresses.
 - Programs can't read the phone's clipboard.
-- denoise only sends an [image](../use/images.md) that you choose, paste, or insert with
-  the keyboard. It can't see your other photos.
+- denoise only sends an [image or a file](../use/images.md) that you choose, paste, or
+  insert with the keyboard. It can't see your other photos and files.
 - A web page from the internet can't reach the Mac through denoise.
 
 ## The microphone

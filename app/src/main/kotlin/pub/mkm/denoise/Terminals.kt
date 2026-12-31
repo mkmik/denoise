@@ -414,35 +414,35 @@ class Screen(private val colors: TerminalColors?, private val face: () -> Face, 
         if (bytes == null) changed.trySend(Unit) else if (bytes.isNotEmpty()) out.trySend(Den.frame(Den.INPUT, bytes))
     }
 
-    /** Whether an image is on its way to the terminal. */
+    /** Whether an image or another file is on its way to the terminal. */
     var sending by mutableStateOf(false)
         private set
 
-    /** Why the last image didn't arrive, or empty. */
-    var imageProblem by mutableStateOf("")
+    /** Why the last one didn't arrive, or empty. */
+    var sendProblem by mutableStateOf("")
 
     /**
-     * Puts the image that [read] gets into a file next to the program, and types its path. Agents
-     * then take the image itself. Goes on when the user looks at something else.
+     * Puts the file that [read] gets next to the program, and types its path. Agents
+     * then take an image itself. Goes on when the user looks at something else.
      */
-    fun send(read: () -> Image) {
+    fun send(read: () -> Attachment) {
         if (sending) return
         sending = true
-        imageProblem = ""
+        sendProblem = ""
         scope.launch {
             try {
-                val image = withContext(Dispatchers.IO) { read() }
+                val file = withContext(Dispatchers.IO) { read() }
                 // Whoever took long to choose one comes back to a terminal that is still connecting.
                 val w = ready()
-                val path = w.mac.upload(image, w.via) ?: throw IOException("Can't write it to a file there")
+                val path = w.mac.upload(file, w.via) ?: throw IOException("Can't write it there")
                 ready()
                 // As when a file is dropped on a terminal. The space keeps it apart from what comes next.
                 vt?.let { send(it.paste("$path ")) }
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
-                Log.w(TAG, "image", e)
-                imageProblem = "The image was not sent. ${e.message ?: e}"
+                Log.w(TAG, "file", e)
+                sendProblem = "The file was not sent. ${e.message ?: e}"
             } finally {
                 sending = false
             }
