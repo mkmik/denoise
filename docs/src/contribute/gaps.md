@@ -27,7 +27,6 @@ These parts are missing:
 
 | missing | what denoise does instead |
 |---|---|
-| The cursor's shape, blinking, and a color that the program chose | Always a block, in the theme's color |
 | Curly, double, dotted and dashed underlines, and colored ones | One plain line, in the color of the text |
 | Overlines | Nothing |
 | Dots for graphs (Braille), and the shapes of Powerline and of old computers, that Ghostty draws itself | Takes them from the font, so they may not join, or be missing |

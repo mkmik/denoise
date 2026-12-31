@@ -94,7 +94,16 @@ class ImagesCheck : Instrumentation() {
         Vt(4, 2, 54f, checkNotNull(Faces(targetContext).inconsolata), null).use { small ->
             small.write("\u001b[38;2;255;0;0;4m \r\n\u001b[0m ".toByteArray(), 0)
             small.draw()
-            check((0 until small.cellH).any { small.bitmap.getPixel(0, it) == Color.RED }) { "no underline" }
+            check((0 until small.bitmap.height).any { small.bitmap.getPixel(0, it) == Color.RED }) { "no underline" }
+
+            // The cursor, as in Ghostty: a block that blinks and covers a wide character, or what the program asks for.
+            small.write("\u001b[2J\u001b[H\u001b]12;#00ff00\u001b\\█\u001b[H".toByteArray(), 0)
+            small.draw()
+            check(small.cursor == 0 && small.cursorShape == Vt.Cursor.BLOCK && small.cursorBlinks && small.cursorColor == Color.GREEN) { "the cursor" }
+            check(small.block!!.getPixel(1, 1) == Color.BLACK) { "text under the cursor" }
+            small.write("\u001b[2J\u001b[H界\u001b[H\u001b[6 q".toByteArray(), 0)
+            small.draw()
+            check(small.cursorCells == 2 && small.cursorShape == Vt.Cursor.BAR && !small.cursorBlinks) { "the bar" }
         }
     }
 }

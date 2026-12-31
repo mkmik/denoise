@@ -83,6 +83,9 @@ JNIEXPORT jlong JNICALL FN(create)(JNIEnv *env, jclass cls, jint cols, jint rows
     // den keeps 5000 lines unless its spec says otherwise. The default here is a single page.
     size_t scrollback = 32 << 20;
     ghostty_terminal_set(vt->term, GHOSTTY_TERMINAL_OPT_SCROLLBACK_MAX_BYTES, &scrollback);
+    // As in Ghostty, unless the program chooses something else.
+    bool blink = true;
+    ghostty_terminal_set(vt->term, GHOSTTY_TERMINAL_OPT_DEFAULT_CURSOR_BLINK, &blink);
     return (jlong)vt;
 }
 
@@ -136,14 +139,18 @@ static jint argb(GhosttyColorRgb c) {
 // Set in a cell's flags when it has more code points than the one in `cells`;
 // `grapheme` gets them all. libghostty's own flags use the low bits.
 #define FLAG_MORE (1 << 30)
+// Set for a character that also takes the next cell.
+#define FLAG_WIDE (1 << 29)
 
 // Fills `cells` (4 ints a cell: code point, foreground, background, style
 // flags) and sets `dirty`, for the rows that changed since the last call, or
-// for all of them. Returns the cursor's cell index, or -1 if it is hidden.
-JNIEXPORT jint JNICALL FN(render)(JNIEnv *env, jclass cls, jlong h, jintArray cells, jbooleanArray dirty, jboolean all) {
+// for all of them. Sets `cursor` to its cell's index, or -1 if it is hidden, its
+// shape (GHOSTTY_CURSOR_STYLE_*), whether it blinks, its color, and the
+// background's. Leaves it as it is when there is no memory.
+JNIEXPORT void JNICALL FN(render)(JNIEnv *env, jclass cls, jlong h, jintArray cells, jbooleanArray dirty, jintArray cursor, jboolean all) {
     (void)cls;
     Vt *vt = (Vt *)h;
-    if (ghostty_render_state_update(vt->state, vt->term) != GHOSTTY_SUCCESS) return -1;
+    if (ghostty_render_state_update(vt->state, vt->term) != GHOSTTY_SUCCESS) return;
     if (all) {
         GhosttyRenderStateDirty full = GHOSTTY_RENDER_STATE_DIRTY_FULL;
         ghostty_render_state_set(vt->state, GHOSTTY_RENDER_STATE_OPT_DIRTY, &full);
@@ -153,7 +160,7 @@ JNIEXPORT jint JNICALL FN(render)(JNIEnv *env, jclass cls, jlong h, jintArray ce
     ghostty_render_state_get(vt->state, GHOSTTY_RENDER_STATE_DATA_ROW_ITERATOR, &vt->rows);
 
     jint *line = malloc(vt->cols * 4 * sizeof *line);
-    if (!line) return -1;
+    if (!line) return;
     uint16_t y;
     while (ghostty_render_state_row_iterator_next_dirty(vt->rows, &y)) {
         if (y >= vt->lines) continue;
@@ -169,11 +176,15 @@ JNIEXPORT jint JNICALL FN(render)(JNIEnv *env, jclass cls, jlong h, jintArray ce
             ghostty_render_state_row_cells_get(vt->cells, GHOSTTY_RENDER_STATE_ROW_CELLS_DATA_BG_COLOR, &bg);
             ghostty_render_state_row_cells_get(vt->cells, GHOSTTY_RENDER_STATE_ROW_CELLS_DATA_STYLE, &style);
             ghostty_render_state_row_cells_get(vt->cells, GHOSTTY_RENDER_STATE_ROW_CELLS_DATA_GRAPHEMES_BUF, &text);
+            GhosttyCell cell = 0;
+            GhosttyCellWide wide = GHOSTTY_CELL_WIDE_NARROW;
+            ghostty_render_state_row_cells_get(vt->cells, GHOSTTY_RENDER_STATE_ROW_CELLS_DATA_RAW, &cell);
+            ghostty_cell_get(cell, GHOSTTY_CELL_DATA_WIDE, &wide);
             bool inverse = style.flags & GHOSTTY_STYLE_FLAG_INVERSE;
             line[n * 4] = (jint)cp;
             line[n * 4 + 1] = argb(inverse ? bg : fg);
             line[n * 4 + 2] = argb(inverse ? fg : bg);
-            line[n * 4 + 3] = style.flags | (text.len > 1 ? FLAG_MORE : 0);
+            line[n * 4 + 3] = style.flags | (text.len > 1 ? FLAG_MORE : 0) | (wide == GHOSTTY_CELL_WIDE_WIDE ? FLAG_WIDE : 0);
             n++;
         }
         (*env)->SetIntArrayRegion(env, cells, y * vt->cols * 4, n * 4, line);
@@ -185,7 +196,16 @@ JNIEXPORT jint JNICALL FN(render)(JNIEnv *env, jclass cls, jlong h, jintArray ce
 
     GhosttyRenderStateCursor cur = GHOSTTY_INIT_SIZED(GhosttyRenderStateCursor);
     ghostty_render_state_get(vt->state, GHOSTTY_RENDER_STATE_DATA_CURSOR, &cur);
-    return cur.visible && cur.viewport_has_value ? cur.viewport_y * vt->cols + cur.viewport_x : -1;
+    bool shown = cur.visible && cur.viewport_has_value;
+    jint out[5] = {
+        // On the second half of a wide character, it covers both.
+        shown ? cur.viewport_y * vt->cols + cur.viewport_x - (cur.wide_tail && cur.viewport_x > 0) : -1,
+        (jint)cur.visual_style,
+        cur.blinking,
+        argb(colors.cursor_has_value ? colors.cursor : colors.foreground),
+        argb(colors.background),
+    };
+    (*env)->SetIntArrayRegion(env, cursor, 0, 5, out);
 }
 
 // The images in the viewport as of the last `render`, or NULL when they are the same as
