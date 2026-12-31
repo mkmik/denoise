@@ -16,16 +16,23 @@ Tap the name of the Space. A list comes down, with the names of the tabs.
 
 Tap a tab to go there. Tap the pencil to rename the Space.
 
-## Make and rename tabs
+## Make, rename and close tabs
 
 Tap **⋮** at the top right.
 
-![The menu of a Space, with New terminal, New web tab, New Space inside this one, Rename Space and Rename Tab.](../images/space-menu.webp)
+![The menu of a Space, with New terminal, New web tab, New Space inside this one, Rename Space, Rename Tab and Close Tab.](../images/space-menu.webp)
 
 - **New terminal…** asks for a command. Leave it empty to get a normal shell.
 - **New web tab…** asks for an address.
 - **New Space inside this one…** asks for a name.
 - **Rename Tab…** changes the name of the tab on screen. Leave it empty to use
   the name that the program gives it.
+- **Close Tab…** closes the tab on screen. For a terminal, it asks first:
+  - **Close** also ends the program in it, after a minute. Until then, you can
+    bring the tab back with Undo (⌘Z) in dense.
+  - **Detach** only removes the tab. The program keeps running, and you can get
+    back to it with `den attach` on the Mac.
 
-New tabs and Spaces show up in dense, too.
+  Web tabs and panels close at once.
+
+All of this shows up in dense, too.
