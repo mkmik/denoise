@@ -56,6 +56,9 @@ in the Mac's size and says so. A tap or a key gets it back.
   the keyboard to open again before it tells den a size. Otherwise the program
   would draw everything twice.
 - When something covers the cursor, the picture moves up just as far as needed.
+- Images that a program sends are kept by libghostty-vt, too. denoise draws them under or
+  over the text, as the program wants. Some things
+  [are still missing](../contribute/gaps.md#images).
 
 ## Details for developers
 
