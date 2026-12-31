@@ -68,22 +68,27 @@ fun SettingsScreen(model: Model, all: List<Seen>, edit: (Connection?) -> Unit, o
             Header("Reading aloud")
             PackRow(
                 "Read terminals aloud", model.reader.pack, model.reader::switch,
-                off = "Reads what is on the screen of a terminal. The text stays on the phone.", what = "a voice",
-                ready = "In a terminal, tap the three dots, then Read. Switching this off deletes the voice.",
+                off = "Reads what is on the screen of a terminal. The text stays on the phone.", what = "the voices",
+                ready = "In a terminal, tap the three dots, then Read. Switching this off deletes the voices.",
             )
+            if (model.reader.pack.state !is Pack.State.Off) Column(Modifier.selectableGroup()) {
+                for (voice in Voice.entries) RadioRow(voice.label, voice == model.reader.voice) { model.reader.choose(voice) }
+            }
             Header("Theme")
             Column(Modifier.selectableGroup()) {
-                for (theme in Theme.entries) Row(
-                    Modifier.fillMaxWidth().selectable(theme == model.theme, role = Role.RadioButton) { model.choose(theme) }
-                        .heightIn(min = 48.dp).padding(horizontal = 16.dp),
-                    Arrangement.spacedBy(12.dp), Alignment.CenterVertically,
-                ) {
-                    RadioButton(theme == model.theme, null)
-                    Text(theme.label, style = MaterialTheme.typography.bodyLarge)
-                }
+                for (theme in Theme.entries) RadioRow(theme.label, theme == model.theme) { model.choose(theme) }
             }
         }
     }
+}
+
+@Composable
+private fun RadioRow(label: String, chosen: Boolean, choose: () -> Unit) = Row(
+    Modifier.fillMaxWidth().selectable(chosen, role = Role.RadioButton, onClick = choose).heightIn(min = 48.dp).padding(horizontal = 16.dp),
+    Arrangement.spacedBy(12.dp), Alignment.CenterVertically,
+) {
+    RadioButton(chosen, null)
+    Text(label, style = MaterialTheme.typography.bodyLarge)
 }
 
 @Composable

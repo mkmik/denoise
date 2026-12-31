@@ -7,8 +7,19 @@ itself. The text is not sent anywhere.
 
 Open **Settings** and turn on **Read terminals aloud**.
 
-denoise then downloads a voice. It is about 130 MB. While it unpacks, it needs
-400 MB of free space.
+denoise then downloads the voices. They are about 130 MB. While they unpack, they
+need 400 MB of free space.
+
+## Choose a voice
+
+The voices are in **Settings**, under **Read terminals aloud**, once that is on:
+
+- American, female
+- American, male
+- British, female
+- British, male
+
+Tap one to hear it. denoise uses it from then on.
 
 ## Listen
 
@@ -26,11 +37,11 @@ Tap it again to stop. Do you use it often? You can
 - It stops when you go to another tab, leave the app, or start to dictate. The
   screen stays on until it is done.
 - Music gets quieter meanwhile.
-- The voice speaks English. Other languages sound wrong.
+- The voices speak English. Other languages sound wrong.
 
 ## How it works
 
-The voice is a model called Supertonic 3. It speaks one or two sentences at a time,
+The voices come from one model, called Supertonic 3. It speaks one or two sentences at a time,
 and prepares the next ones meanwhile. It takes about 400 MB of memory while it reads.
 
 Paths and commands are hard for every voice. So read a command yourself before you
