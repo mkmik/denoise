@@ -65,7 +65,13 @@ in the Mac's size and says so. A tap or a key gets it back.
 - denoise doesn't run `den attach`, so it needs no login shell on the Mac.
 - den sends `cols` and `rows` in its `event` frame, after the snapshot and on
   every change. A client that only watches needs that to know how wide to draw.
-- Dens that were started before den did this don't send it. For those, denoise
+- In Interact, denoise also tells den its colors and how many pixels a cell has, in
+  a `display` frame. Programs hear about those of whoever did something last, as
+  with the size. So a thin line that a program draws for the phone is thin there,
+  and on the Mac nothing changes.
+- Dens that were started before that ignore this frame. They also leave out the
+  images above the screen when denoise attaches again. `den upgrade` helps.
+- Dens that were started before den sent the size don't send it. For those, denoise
   runs `stty size` on the terminal of den's program every second, while you look
   at it. When the size changed, denoise attaches again, because what came in the
   meantime was drawn for another size.

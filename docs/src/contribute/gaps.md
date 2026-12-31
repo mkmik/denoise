@@ -14,8 +14,7 @@ These parts are missing:
 
 | missing | what you see | where to fix it |
 |---|---|---|
-| The size of a cell on the phone, in pixels | Programs don't know it, and go by the one on the Mac, or guess. Thin lines can look a bit thick or blurred, and an image can get another size than meant. | den and denoise: den keeps one size and one set of colors for all who look. It has to keep one for each, before denoise can send its own. |
-| Images above the screen, or behind a full-screen program, after connecting again | They are gone when you scroll up, or when that program ends | den: its snapshot only has those on the screen |
+| More than 1 MB of images above the screen, after connecting again | Only the newest ones are there | den: it leaves out the rest, to save data. dense gets the same. |
 | PNGs, after connecting again | They are gone until the program draws them anew | den: it can't read PNGs, so it doesn't keep them |
 | Images placed with special characters, as in tmux, or relative to others, after connecting again | They are gone until the program draws them anew | den: its snapshot leaves them out |
 | Thin lines while you [watch](../use/modes.md) a wide terminal | Some are paler than others, or missing, until you zoom in | denoise: it scales the whole picture down, and Android leaves out pixels |
@@ -44,7 +43,6 @@ These parts are missing:
 | The bell, and notifications (OSC 9 and 777) | Nothing. [Alerts](../use/alerts.md) come from the state of a Space instead. |
 | Progress (OSC 9;4) | No progress bar |
 | Telling a program that you came or left (mode 1004) | It doesn't know whether you look at it |
-| The phone's colors | A program that asks for the background gets the Mac's. This is the same gap in den as the size of a cell. |
 
 ## What you can do
 

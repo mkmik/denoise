@@ -17,6 +17,7 @@ object Den {
     /** The payload of [DETACH] that ends only the connection. Without it, den gives the size to someone else. */
     val KEEP_SIZE = byteArrayOf(1)
     const val EVENT = 9
+    const val DISPLAY = 13
 
     /** Snapshot and output payloads start with a u64 offset; the terminal's bytes follow. */
     const val OFFSET_LEN = 8
@@ -33,6 +34,16 @@ object Den {
     /** The payload of [RESIZE]. */
     fun size(cols: Int, rows: Int): ByteArray = ByteBuffer.allocate(4).order(ByteOrder.LITTLE_ENDIAN)
         .putShort(cols.toShort()).putShort(rows.toShort()).array()
+
+    /**
+     * What programs hear when they ask for the terminal's colors and the size of a [cell] in pixels.
+     * den only keeps it until we attach, resize or type. A den from before that ignores it.
+     */
+    fun display(text: Int, background: Int, cell: Pair<Int, Int>): ByteArray =
+        frame(DISPLAY, ByteBuffer.allocate(10).order(ByteOrder.LITTLE_ENDIAN).apply {
+            for (color in listOf(text, background)) for (shift in listOf(16, 8, 0)) put((color shr shift).toByte())
+            putShort(cell.first.toShort()).putShort(cell.second.toShort())
+        }.array())
 
     /**
      * Unless [typing], we can't type, and our size doesn't count, so the terminal on the Mac

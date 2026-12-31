@@ -50,6 +50,10 @@ class ProtocolTest {
         assertArrayEquals(byteArrayOf(6, 0, 0, 0, 1, 40, 0, 50, 0, 1), Den.attach(40, 50, typing = true))
         assertArrayEquals(byteArrayOf(5, 0, 0, 0, 5, 40, 0, 50, 0), Den.frame(Den.RESIZE, Den.size(40, 50)))
         assertArrayEquals(byteArrayOf(1, 0, 0, 0, 8), Den.frame(Den.DETACH))
+        assertArrayEquals(
+            byteArrayOf(11, 0, 0, 0, 13, 1, 2, 3, 0xff.toByte(), 0xfe.toByte(), 0xfd.toByte(), 20, 0, 0x2c, 1),
+            Den.display(0x010203, 0xfffefd, 20 to 300),
+        )
     }
 
     private fun obj(name: String, spec: String = "{}", status: String = "{}", ns: String = "default", metadata: String = "") =
