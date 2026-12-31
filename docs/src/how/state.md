@@ -35,7 +35,7 @@ If a program doesn't report anything, denoise can't know that it waits.
 denoise doesn't keep your Spaces. It only stores:
 
 - the connections, their fingerprints, and the SSH keys
-- your settings: the font, the theme, the keys in the bar, the speech model
+- your settings: the font, the theme, the keys in the bar, the speech model, the voice
 - the mode of each terminal, Interact or Watch
 - what is folded in the list, and the filter
 - which Spaces you opened, and for how long

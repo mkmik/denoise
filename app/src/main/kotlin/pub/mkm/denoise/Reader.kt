@@ -1,6 +1,7 @@
 package pub.mkm.denoise
 
 import android.content.Context
+import android.content.SharedPreferences
 import android.media.AudioAttributes
 import android.media.AudioFocusRequest
 import android.media.AudioFormat
@@ -10,6 +11,7 @@ import android.util.Log
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import androidx.core.content.edit
 import com.k2fsa.sherpa.onnx.GenerationConfig
 import com.k2fsa.sherpa.onnx.OfflineTts
 import com.k2fsa.sherpa.onnx.OfflineTtsConfig
@@ -38,7 +40,7 @@ import kotlinx.coroutines.withContext
  * The model is Supertonic 3. Kokoro sounds good too, but in sherpa-onnx it silently leaves out
  * numbers and all words that it doesn't know, such as "GitHub". That is dangerous for "Delete 69 files?".
  */
-class Reader(context: Context, private val scope: CoroutineScope) {
+class Reader(context: Context, private val scope: CoroutineScope, private val prefs: SharedPreferences) {
     val pack = Pack(
         context.filesDir, "reader-supertonic-3",
         "https://github.com/k2-fsa/sherpa-onnx/releases/download/tts-models/sherpa-onnx-supertonic-3-tts-int8-2026-05-11.tar.bz2",
@@ -59,6 +61,16 @@ class Reader(context: Context, private val scope: CoroutineScope) {
                 pack.delete()
             }
         }
+    }
+
+    var voice by mutableStateOf(Voice.of(prefs.getString(VOICE, null)))
+        private set
+
+    /** Reads with [voice] from now on, and lets the user hear it. */
+    fun choose(voice: Voice) {
+        this.voice = voice
+        prefs.edit { putString(VOICE, voice.name) }
+        if (pack.state == Pack.State.Ready) read(voice, "This is how I sound. The tests passed, and 3 files have changed.")
     }
 
     /** Whose text it reads now, or null. */
@@ -120,6 +132,7 @@ class Reader(context: Context, private val scope: CoroutineScope) {
     private suspend fun speak(parts: List<String>) = coroutineScope {
         val sounds = Channel<FloatArray>(2)
         val ready = Channel<Int>(1)
+        val voice = voice
         launch(Dispatchers.Default) {
             // Not kept, because it takes some 400 MB of memory. Loading takes less than a second.
             val engine = engine(pack.dir)
@@ -127,7 +140,7 @@ class Reader(context: Context, private val scope: CoroutineScope) {
                 ready.send(engine.sampleRate())
                 for (part in parts) {
                     ensureActive()
-                    sounds.send(engine.generateWithConfig(part, GenerationConfig(sid = VOICE, speed = SPEED, numSteps = STEPS, extra = mapOf("lang" to "en"))).samples)
+                    sounds.send(engine.generateWithConfig(part, GenerationConfig(sid = voice.id, speed = SPEED, numSteps = STEPS, extra = mapOf("lang" to "en"))).samples)
                 }
                 sounds.close()
             } finally {
@@ -189,14 +202,31 @@ class Reader(context: Context, private val scope: CoroutineScope) {
         const val INDEX = "unicode_indexer.bin"
         const val VOICES = "voice.bin"
 
-        /** One of the 10 voices in the model, from 0. */
-        const val VOICE = 5
+        const val VOICE = "voice"
 
         /** What Supertone uses. */
         const val SPEED = 1.05f
 
         /** More sound better, and take longer. With 5, some numbers were hard to understand. */
         const val STEPS = 8
+    }
+}
+
+/**
+ * A voice of the model, which knows it as [id]. The [name] is what gets saved.
+ *
+ * Supertone doesn't say which accents its 10 voices have: 0 to 4 are women, 5 to 9 are men. A model that
+ * recognizes accents heard a British one in 4 and 9, and an American one in all others. None is Australian.
+ */
+enum class Voice(val label: String, val id: Int) {
+    AMERICAN_WOMAN("American, female", 1),
+    AMERICAN_MAN("American, male", 5),
+    BRITISH_WOMAN("British, female", 4),
+    BRITISH_MAN("British, male", 9);
+
+    companion object {
+        /** The voice saved as [name]. A name we don't know, or none, is the default. */
+        fun of(name: String?) = entries.find { it.name == name } ?: AMERICAN_MAN
     }
 }
 

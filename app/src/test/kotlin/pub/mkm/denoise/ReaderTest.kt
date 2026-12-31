@@ -6,6 +6,13 @@ import org.junit.Test
 
 class ReaderTest {
     @Test
+    fun remembersTheVoice() {
+        for (voice in Voice.entries) assertEquals(voice, Voice.of(voice.name))
+        assertEquals(Voice.AMERICAN_MAN, Voice.of(null))
+        assertEquals(Voice.AMERICAN_MAN, Voice.of("gone"))
+    }
+
+    @Test
     fun leavesOutWhatIsOnlyForTheEye() {
         assertEquals(listOf("Run make test?", "1. Yes\n2. No"), speakable("╭──────╮\n│ Run make test? │\n╰──────╯\n❯ 1. Yes\n  2. No\n"))
         assertEquals(listOf("Done", "$ ls -l a/b.txt | wc"), speakable("⏺ Done \uE0B0\n-----\n\$ ls -l a/b.txt | wc"))
