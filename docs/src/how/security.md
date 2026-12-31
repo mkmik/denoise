@@ -30,6 +30,8 @@ anywhere.
 - Programs can't read the phone's clipboard.
 - denoise only sends an [image or a file](../use/images.md) that you choose, paste, or
   insert with the keyboard. It can't see your other photos and files.
+- denoise only downloads a file from the Mac after you tap its link and say yes.
+  Android asks again before it installs an app.
 - A web page from the internet can't reach the Mac through denoise.
 
 ## The microphone

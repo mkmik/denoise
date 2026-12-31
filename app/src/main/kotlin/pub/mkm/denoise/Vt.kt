@@ -8,9 +8,9 @@ import android.graphics.RectF
 import android.graphics.Typeface
 import kotlin.math.ceil
 
-private val LINK = Regex("https?://[^\\s<>\"'`│|]+")
+private val LINK = Regex("(?:https?://|file:///)[^\\s<>\"'`│|]+")
 
-/** The web address in [text] that covers the character at [at]. */
+/** The address in [text] that covers the character at [at]. */
 fun linkAt(text: String, at: Int): String? = LINK.findAll(text).firstOrNull { at in it.range }
     ?.let { m -> m.value.trimEnd('.', ',', ';', ':', '!', '?', ')', ']').takeIf { at < m.range.first + it.length } }
 

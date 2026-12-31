@@ -24,6 +24,9 @@ Each pull request on GitHub builds an app, too. Open its CI run, and download
 
 You can install it over the normal version, and go back later.
 
+An app that an agent built on your Mac is signed with another key, so this doesn't
+work for it. You can [download it](../use/files.md), but see below.
+
 > **When Android refuses to install it**
 >
 > Android only installs an update when it was signed with the same key. A

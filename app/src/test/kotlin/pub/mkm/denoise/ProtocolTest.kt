@@ -184,6 +184,8 @@ class ProtocolTest {
         val text = "see (https://a.b/c?d=1), or http://x."
         assertEquals("https://a.b/c?d=1", linkAt(text, 10))
         assertEquals("http://x", linkAt(text, text.length - 2))
+        assertEquals("file:///tmp/a.apk", linkAt("at file:///tmp/a.apk.", 9))
+        assertNull(linkAt("at /tmp/a.apk.", 9))
         for (at in listOf(0, text.indexOf(")"), text.length - 1)) assertNull(linkAt(text, at))
         assertEquals("'a'\\''b'", Mac.quote("a'b"))
         for (host in listOf("localhost", "app.localhost", "127.0.0.1", "[::1]")) assertTrue(host, isLocal(host))
