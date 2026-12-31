@@ -247,6 +247,7 @@ class Screen(private val colors: TerminalColors?, private val face: () -> Face, 
         // Typed into an earlier connection: the user saw it go nowhere.
         while (out.tryReceive().isSuccess) { }
         w.mac.socket(w.socket, w.via).use { s ->
+            if (fit != null) s.write(display(fit))
             s.write(Den.attach(fit?.cols ?: 80, fit?.rows ?: 24, typing = fit != null))
             val helpers = mutableListOf(launch { for (frame in out) s.write(frame) })
             try {
@@ -357,8 +358,12 @@ class Screen(private val colors: TerminalColors?, private val face: () -> Face, 
         vt?.layout(cols, rows, textSize, face) ?: run { vt = Vt(cols, rows, textSize, face, colors).also { it.rest(!shown) } }
     }
 
+    /** What a cell looks like here. libghostty's own colors are white on black. */
+    private fun display(fit: Fit) = Den.display(colors?.text ?: 0xffffff, colors?.background ?: 0, Vt.cell(fit.textSize, face()))
+
     fun refont() {
         vt?.run { layout(cols, rows) }
+        if (attached) fit?.let { out.trySend(display(it)) }
         changed.trySend(Unit)
     }
 
@@ -378,6 +383,7 @@ class Screen(private val colors: TerminalColors?, private val face: () -> Face, 
         last = fit
         asked += old.cols to old.rows
         asked += fit.cols to fit.rows
+        out.trySend(display(fit))
         out.trySend(Den.frame(Den.RESIZE, Den.size(fit.cols, fit.rows)))
         // den only answers when the number of cells changes. When it doesn't, only the letters do.
         if (!tellsSize || vt?.cols == fit.cols && vt?.rows == fit.rows) {
