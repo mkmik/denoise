@@ -19,7 +19,7 @@
   - [Keys](use/keys.md)
   - [Write a message](use/messages.md)
   - [Dictate a message](use/dictation.md)
-  - [Send an image](use/images.md)
+  - [Send an image or a file](use/images.md)
   - [Read aloud](use/read-aloud.md)
   - [Taps, links and copying](use/touch.md)
 - [Stay connected](use/connected.md)

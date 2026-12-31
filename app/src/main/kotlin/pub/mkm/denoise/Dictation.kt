@@ -7,7 +7,7 @@ import android.media.AudioFormat
 import android.media.AudioRecord
 import android.media.MediaRecorder
 import android.util.Log
-import androidx.compose.runtime.MutableState
+import androidx.compose.foundation.text.input.TextFieldState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
@@ -86,7 +86,7 @@ class Dictation(context: Context, private val scope: CoroutineScope, private val
     }
 
     /** The message that gets the text, while there is one. */
-    var into by mutableStateOf<MutableState<TextFieldValue>?>(null)
+    var into by mutableStateOf<TextFieldState?>(null)
         private set
 
     /** Whether the microphone is on. When it isn't and there is still an [into], the text is on its way. */
@@ -109,10 +109,10 @@ class Dictation(context: Context, private val scope: CoroutineScope, private val
     private var dictating: Job? = null
 
     /** Listens until [stop], and adds each phrase to [message] when it is over. Needs the permission for the microphone. */
-    fun listen(message: MutableState<TextFieldValue>) {
+    fun listen(message: TextFieldState) {
         if (into != null || pack.state != Pack.State.Ready) return
         into = message
-        place = message.value.selection
+        place = message.selection
         listening = true
         levels = emptyList()
         guess = null
@@ -122,8 +122,11 @@ class Dictation(context: Context, private val scope: CoroutineScope, private val
             try {
                 hear { phrase ->
                     empty = false
-                    val (new, next) = message.value.insert(phrase, place)
-                    message.value = new
+                    val (new, next) = TextFieldValue(message.text.toString(), message.selection).insert(phrase, place)
+                    message.edit {
+                        replace(0, length, new.text)
+                        selection = new.selection
+                    }
                     place = next
                 }
                 if (empty) problem = "Heard nothing."
@@ -139,15 +142,14 @@ class Dictation(context: Context, private val scope: CoroutineScope, private val
         }
     }
 
-    /** The user changed [message] to [new], maybe while speaking. The next phrase still goes where it belongs. */
-    fun edit(message: MutableState<TextFieldValue>, new: TextFieldValue) {
-        if (into === message) place = place.after(message.value.text, new.text)
-        message.value = new
+    /** The user changes the text of [message] from [old] to [new], maybe while speaking. The next phrase still goes where it belongs. */
+    fun edited(message: TextFieldState, old: String, new: String) {
+        if (into === message) place = place.after(old, new)
         problem = ""
     }
 
     /** Switches the microphone off, if it is on for [message]. */
-    fun stop(message: MutableState<TextFieldValue>) {
+    fun stop(message: TextFieldState) {
         if (into === message) listening = false
     }
 

@@ -52,6 +52,19 @@ class InputTest {
     }
 
     @Test
+    fun namesOfFilesAreSafeToType() {
+        assertEquals("My_report_1_.pdf", safeName("My report (1).pdf"))
+        assertEquals("_.._etc_passwd", safeName("../../etc/passwd"))
+        assertEquals("a_rm_-rf_b", safeName("a; rm -rf\n$`b"))
+        assertEquals("rf", safeName("-rf"))
+        assertEquals("env", safeName(".env"))
+        assertEquals("file", safeName(".."))
+        assertEquals("file", safeName(""))
+        assertEquals(100, safeName("x".repeat(300) + ".pdf").length)
+        assertTrue(safeName("x".repeat(300) + ".pdf").endsWith("x.pdf"))
+    }
+
+    @Test
     fun savesTheKeys() {
         val order = SpecialKey.entries.placed(SpecialKey.END, 0)
         assertEquals(order, SpecialKey.read(SpecialKey.write(order)))
