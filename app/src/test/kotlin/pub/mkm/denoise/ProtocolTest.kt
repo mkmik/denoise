@@ -161,6 +161,17 @@ class ProtocolTest {
     }
 
     @Test
+    fun whatComesAfterAClosedTab() {
+        val all = listOf("a", "b", "c", "d")
+        fun after(closed: String, vararg recent: String) = tabAfter(closed, all, all - closed, recent.toList())
+        assertEquals("the one looked at last", "a", after("c", "d", "a", "c"))
+        assertEquals("not one that is gone", "a", after("c", "a", "gone", "c"))
+        assertEquals("the one on the left", "b", after("c", "c"))
+        assertEquals("the first one has none on its left", "b", after("a", "a"))
+        assertNull(tabAfter("a", listOf("a"), emptyList(), listOf("a")))
+    }
+
+    @Test
     fun whatAPanelAsksToShow() {
         fun asked(show: String): String? {
             val panel = obj("panel", metadata = ""","annotations":{"dense.mkm.pub/show":${JSONObject.quote(show)}}""")

@@ -293,6 +293,15 @@ class World(private val lists: Map<String, Map<String, Obj>> = emptyMap()) {
     }
 }
 
+/**
+ * The tab to show once [closed] is gone, as in dense (SpaceTabs.tab(after:)): of [now], the one looked at
+ * last, else the one that was left of it in [before], else the first. [recent] has the last one at the end.
+ */
+fun tabAfter(closed: String, before: List<String>, now: List<String>, recent: List<String>): String? =
+    recent.lastOrNull { it != closed && it in now }
+        ?: before.getOrNull(before.indexOf(closed) - 1)?.takeIf { it in now }
+        ?: now.firstOrNull()
+
 fun JSONArray?.objects(): List<JSONObject> = List(this?.length() ?: 0) { this!!.optJSONObject(it) }.filterNotNull()
 fun JSONArray?.strings(): List<String> = List(this?.length() ?: 0) { this!!.optString(it) }
 
@@ -416,6 +425,21 @@ class Dennet(sockets: SocketFactory) : AutoCloseable {
         val body = JSONObject().put("spec", JSONObject().put("title", title.ifEmpty { JSONObject.NULL }))
         call(Request.Builder().url("$API/namespaces/${obj.ns}/$resource/${obj.name}")
             .patch(body.toString().toRequestBody("application/merge-patch+json".toMediaType())).build()) { }
+    }
+
+    /**
+     * Closes [tab]. That also ends its den, in a minute: until then, Undo in dense brings both back.
+     * With [keepDen], the den runs on without a tab.
+     */
+    suspend fun close(world: World, tab: Tab, keepDen: Boolean) {
+        delete("surfaces", tab)
+        if (!keepDen) world.session(tab)?.let { delete("dens", it) }
+    }
+
+    /** What has already gone is not an error. */
+    private suspend fun delete(resource: String, obj: Obj) = try {
+        call(Request.Builder().url("$API/namespaces/${obj.ns}/$resource/${obj.name}").delete().build()) { }
+    } catch (_: NotFoundException) {
     }
 
     private fun tab(world: World, space: Space, kind: String) = JSONObject().put("space", space.name).put("kind", kind)
