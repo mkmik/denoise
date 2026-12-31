@@ -17,6 +17,8 @@ opens it.
 If the address is on your Mac, such as `http://localhost:8000`, denoise offers
 to open it as a new tab.
 
+If it is a file, you can also [download it](files.md).
+
 ## Use the mouse
 
 Some programs in a terminal use the mouse, such as `htop`. In

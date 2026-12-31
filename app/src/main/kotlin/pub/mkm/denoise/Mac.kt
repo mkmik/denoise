@@ -216,15 +216,20 @@ class Mac private constructor(private val ssh: SshClient, private val makeRoom: 
      */
     suspend fun run(command: String, via: String? = null, input: ByteArray? = null): String? = read(command, via, input)?.let { String(it).trim() }
 
-    suspend fun read(command: String, via: String? = null, input: ByteArray? = null): ByteArray? =
+    suspend fun read(command: String, via: String? = null, input: ByteArray? = null): ByteArray? {
+        val out = ByteArrayOutputStream()
+        return if (read(command, via, input, out::write)) out.toByteArray() else null
+    }
+
+    /** Hands what [command] prints to [take], piece by piece, and returns whether it went well. */
+    suspend fun read(command: String, via: String? = null, input: ByteArray? = null, take: (ByteArray) -> Unit): Boolean =
         start(on(via, command)).use { s ->
             coroutineScope {
                 // At the same time, because the command may end without reading all of it. How it ends says whether that is bad.
                 val writing = input?.let { launch { runCatching { s.write(it) } } }
-                val out = ByteArrayOutputStream()
-                for (chunk in s.stdout) out.write(chunk)
+                for (chunk in s.stdout) take(chunk)
                 writing?.cancel()
-                out.toByteArray().takeIf { (s.exitInfo.await() as? SessionExit.Status)?.code == 0L }
+                (s.exitInfo.await() as? SessionExit.Status)?.code == 0L
             }
         }
 

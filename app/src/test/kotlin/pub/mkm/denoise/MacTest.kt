@@ -305,6 +305,21 @@ class MacTest {
         mac.disconnect()
     }
 
+    @Test
+    fun downloadsAFile() = test {
+        val mac = connect()
+        val folder = File(dir.root, "it's here").apply { mkdir() }
+        val bytes = Random(1).nextBytes(5 shl 20)
+        val file = File(folder, "an app.apk").apply { writeBytes(bytes) }
+        assertEquals(bytes.size.toLong(), mac.size(file.path))
+        for (no in listOf("/no/such.apk", folder.path)) assertNull(no, mac.size(no))
+        val out = java.io.ByteArrayOutputStream()
+        assertTrue(mac.read("cat < ${Mac.quote(file.path)}") { out.write(it) })
+        assertArrayEquals(bytes, out.toByteArray())
+        assertFalse(mac.read("cat < /no/such.apk") { })
+        mac.disconnect()
+    }
+
     /** Swiping past terminals used to end the whole connection. */
     @Test
     fun survivesCancelledTerminals() = test {

@@ -44,6 +44,9 @@ class Model(private val context: Context) {
     /** What went wrong last, apart from the connections, or empty. */
     var problem by mutableStateOf("")
 
+    /** The file that the user is downloading, or null. */
+    var download by mutableStateOf<Download?>(null)
+
     /** The phone's SSH keys, in the order in which they were made. There is always one, unless something went wrong. */
     var sshKeys by mutableStateOf(emptyList<PhoneKey>())
         private set

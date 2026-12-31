@@ -211,6 +211,7 @@ class MainActivity : ComponentActivity() {
         val here = space?.let { place -> all.find { it.connection.id == place.substringBefore(' ') } }
         val now = here?.world?.spaces?.get(space?.substringAfter(' '))
         link?.let { OpenLink(it, here, now) }
+        model.download?.let { DownloadDialog(it, ::openFile) { model.download = null } }
         all.firstNotNullOfOrNull { on -> on.connection.stranger?.takeIf { !it.changed }?.let { on.connection to it } }
             ?.let { (connection, stranger) -> StrangerDialog(connection, stranger) }
 
@@ -294,6 +295,11 @@ class MainActivity : ComponentActivity() {
         AlertDialog(
             { link = null },
             {
+                val path = uri.path.takeIf { uri.scheme == "file" }
+                if (path != null) TextButton({
+                    link = null
+                    on!!.connection.run { act { model.download = Download(contentResolver, it.mac, world.value.ssh(here!!.ns), path) } }
+                }, enabled = ok) { Text("Download") }
                 TextButton({
                     link = null
                     if (onMac) on!!.connection.run { act { openTab(this, it.dennet.newWeb(world.value, here!!, url)) } }
@@ -304,6 +310,12 @@ class MainActivity : ComponentActivity() {
             title = { Text(if (ok) "Open this link?" else "denoise doesn't open links like this") },
             text = { Text(url, Modifier.verticalScroll(rememberScrollState()), fontFamily = FontFamily.Monospace) },
         )
+    }
+
+    /** For an APK, Android then asks whether to install it. */
+    private fun openFile(file: Uri, type: String) {
+        val view = Intent(Intent.ACTION_VIEW).setDataAndType(file, type).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+        runCatching { startActivity(view) }.onFailure { model.problem = "No app can open this file. It is in Downloads." }
     }
 
     private fun unlock() {
