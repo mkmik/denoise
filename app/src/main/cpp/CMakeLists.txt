@@ -24,4 +24,4 @@ ghostty_vt_add_target(NAME android ZIG_TARGET aarch64-linux-android.${ANDROID_PL
 
 add_library(denoise SHARED vt.c)
 target_compile_options(denoise PRIVATE -Wall -Wextra -Werror)
-target_link_libraries(denoise PRIVATE ghostty-vt-static-android)
+target_link_libraries(denoise PRIVATE ghostty-vt-static-android jnigraphics)

@@ -11,6 +11,7 @@ android {
         applicationId = "pub.mkm.denoise"
         minSdk = 37
         targetSdk = 37
+        testInstrumentationRunner = "pub.mkm.denoise.ImagesCheck"
         // CI counts up, so Android can tell which build is newer.
         val build = System.getenv("BUILD_NUMBER")?.toInt() ?: 1
         versionCode = build

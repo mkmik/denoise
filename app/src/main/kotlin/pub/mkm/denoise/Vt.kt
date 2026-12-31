@@ -3,6 +3,8 @@ package pub.mkm.denoise
 import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.Paint
+import android.graphics.Rect
+import android.graphics.RectF
 import android.graphics.Typeface
 import kotlin.math.ceil
 
@@ -11,6 +13,9 @@ private val LINK = Regex("https?://[^\\s<>\"'`│|]+")
 /** The web address in [text] that covers the character at [at]. */
 fun linkAt(text: String, at: Int): String? = LINK.findAll(text).firstOrNull { at in it.range }
     ?.let { m -> m.value.trimEnd('.', ',', ';', ':', '!', '?', ')', ']').takeIf { at < m.range.first + it.length } }
+
+/** An image that a program shows: which part of [picture] goes where in the terminal's bitmap. */
+private class Placed(val picture: Bitmap, val overText: Boolean, val from: Rect, val to: RectF)
 
 /**
  * One terminal: libghostty-vt keeps the screen, and [draw] paints the rows that changed into
@@ -37,6 +42,10 @@ class Vt(cols: Int, rows: Int, textSize: Float, private var face: Face, colors: 
     private var cells = IntArray(0)
     private var dirty = BooleanArray(0)
     private var redraw = true
+    private var images = emptyList<Placed>()
+
+    /** The images' pixels, by what [images] calls their generation. */
+    private var pictures = emptyMap<Long, Bitmap>()
     private var resting = false
 
     val cursorColor = 0xff000000.toInt() or (colors?.cursor ?: 0xffffff)
@@ -73,6 +82,8 @@ class Vt(cols: Int, rows: Int, textSize: Float, private var face: Face, colors: 
     private fun paper() {
         bitmap = if (resting) Bitmap.createBitmap(1, 1, Bitmap.Config.ARGB_8888) else Bitmap.createBitmap(cols * cellW, rows * cellH, Bitmap.Config.ARGB_8888)
         canvas = Canvas(bitmap)
+        images = emptyList()
+        pictures = emptyMap()
         redraw = true
     }
 
@@ -96,6 +107,10 @@ class Vt(cols: Int, rows: Int, textSize: Float, private var face: Face, colors: 
     fun draw(): Int {
         if (handle == 0L || resting) return 0
         cursor = render(handle, cells, dirty, redraw)
+        images(handle, redraw)?.let {
+            place(it)
+            dirty.fill(true)
+        }
         redraw = false
         var n = 0
         for (y in 0 until rows) if (dirty[y]) {
@@ -106,6 +121,32 @@ class Vt(cols: Int, rows: Int, textSize: Float, private var face: Face, colors: 
         return n
     }
 
+    /** Takes over the [list] of images from vt.c, sorted by what is drawn first. */
+    private fun place(list: LongArray) {
+        val each = list.asList().chunked(12).sortedWith(compareBy({ it[2] }, { it[3] }, { it[0] }))
+        val old = pictures
+        pictures = buildMap {
+            for (i in each) if (i[1] !in this) (old[i[1]] ?: picture(i[0].toInt()))?.let { put(i[1], it) }
+        }
+        images = each.mapNotNull { i ->
+            val (x, y, w, h) = i.subList(4, 8).map { it.toFloat() }
+            val (fx, fy, fw, fh) = i.subList(8, 12).map { it.toInt() }
+            pictures[i[1]]?.let { Placed(it, i[2] == ABOVE_TEXT, Rect(fx, fy, fx + fw, fy + fh), RectF(x, y, x + w, y + h)) }
+        }
+    }
+
+    private fun picture(id: Int): Bitmap? = pixels(handle, id)?.let { Bitmap.createBitmap(it, 2, it[0], it[0], it[1], Bitmap.Config.ARGB_8888) }
+
+    /** Draws what the images have in the row at [top]. */
+    private fun drawImages(top: Float, overText: Boolean) {
+        for (i in images) if (i.overText == overText && i.to.top < top + cellH && i.to.bottom > top) {
+            canvas.save()
+            canvas.clipRect(0f, top, (cols * cellW).toFloat(), top + cellH)
+            canvas.drawBitmap(i.picture, i.from, i.to, smooth)
+            canvas.restore()
+        }
+    }
+
     private fun drawRow(y: Int) {
         val top = (y * cellH).toFloat()
         // All backgrounds first: a wide character reaches into the next cell.
@@ -113,11 +154,13 @@ class Vt(cols: Int, rows: Int, textSize: Float, private var face: Face, colors: 
             paint.color = cells[(y * cols + x) * 4 + 2]
             canvas.drawRect((x * cellW).toFloat(), top, ((x + 1) * cellW).toFloat(), top + cellH, paint)
         }
+        // ponytail: images for below the backgrounds cover them, too. For more, vt.c has to tell which cells have one.
+        drawImages(top, overText = false)
         for (x in 0 until cols) {
             val i = (y * cols + x) * 4
             val cp = cells[i]
             val flags = cells[i + 3]
-            if (flags and INVISIBLE != 0 || (cp <= 32 && flags and (UNDERLINE or STRIKE) == 0)) continue
+            if (flags and INVISIBLE != 0 || (cp <= 32 && flags and (UNDERLINE or STRIKE) == 0) || cp == IMAGE_HERE) continue
             paint.color = cells[i + 1]
             if (flags and FAINT != 0) paint.alpha = 128
             val bold = flags and BOLD != 0
@@ -135,6 +178,7 @@ class Vt(cols: Int, rows: Int, textSize: Float, private var face: Face, colors: 
             }
             canvas.drawText(text, (x * cellW).toFloat(), top + ascent, paint)
         }
+        drawImages(top, overText = true)
     }
 
     /** Whether the newest lines are in view. */
@@ -230,6 +274,14 @@ class Vt(cols: Int, rows: Int, textSize: Float, private var face: Face, colors: 
         /** FLAG_MORE in vt.c. */
         private const val MORE = 1 shl 30
 
+        /** GHOSTTY_IMAGE_LAYER_ABOVE_TEXT in ghostty/vt/types.h. */
+        private const val ABOVE_TEXT = 2L
+
+        /** The character that a program writes where a part of an image belongs. */
+        private const val IMAGE_HERE = 0x10eeee
+
+        private val smooth = Paint(Paint.FILTER_BITMAP_FLAG)
+
         private fun paint(textSize: Float, face: Face) = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             typeface = face.regular
             this.textSize = textSize
@@ -251,6 +303,8 @@ class Vt(cols: Int, rows: Int, textSize: Float, private var face: Face, colors: 
         @JvmStatic private external fun resize(h: Long, cols: Int, rows: Int, cellW: Int, cellH: Int): Boolean
         @JvmStatic private external fun write(h: Long, data: ByteArray, off: Int)
         @JvmStatic private external fun render(h: Long, cells: IntArray, dirty: BooleanArray, all: Boolean): Int
+        @JvmStatic private external fun images(h: Long, all: Boolean): LongArray?
+        @JvmStatic private external fun pixels(h: Long, id: Int): IntArray?
         @JvmStatic private external fun grapheme(h: Long, x: Int, y: Int): IntArray
         @JvmStatic private external fun link(h: Long, x: Int, y: Int): ByteArray
         @JvmStatic private external fun copy(h: Long): ByteArray?

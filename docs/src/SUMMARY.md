@@ -47,4 +47,5 @@
 
 - [Build and test](contribute/build.md)
 - [Goals and choices](contribute/design.md)
+- [What is missing in terminals](contribute/gaps.md)
 - [Licenses](contribute/licenses.md)
