@@ -89,6 +89,8 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.graphics.drawscope.DrawScope
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.withTransform
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.PointerEventPass
@@ -116,8 +118,12 @@ import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.repeatOnLifecycle
 import java.io.IOException
 import java.lang.ref.Reference
+import kotlin.math.ceil
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.first
@@ -440,6 +446,20 @@ private fun Picture(
         }
     }
     copying?.let { CopyDialog(it) { copying = null } }
+    // The cursor's blinking. It stays on while the program draws, and where nobody types.
+    var lit by remember { mutableStateOf(true) }
+    val lifecycle = LocalLifecycleOwner.current
+    LaunchedEffect(vt, interactive) {
+        lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) {
+            snapshotFlow { screen.drawn }.collectLatest {
+                lit = true
+                while (interactive && vt.cursor >= 0 && vt.cursorBlinks) {
+                    delay(600)
+                    lit = !lit
+                }
+            }
+        }
+    }
     Canvas(
         Modifier.fillMaxSize().clipToBounds()
             .onSizeChanged { size = Size(it.width.toFloat(), it.height.toFloat()) }
@@ -498,12 +518,23 @@ private fun Picture(
         val at = corner()
         withTransform({ translate(at.x, at.y); scale(s, s, Offset.Zero) }) {
             drawImage(vt.bitmap.asImageBitmap())
-            if (vt.cursor >= 0) drawRect(
-                Color(vt.cursorColor).copy(alpha = 0.5f),
-                Offset((vt.cursor % vt.cols * vt.cellW).toFloat(), (vt.cursor / vt.cols * vt.cellH).toFloat()),
-                Size(vt.cellW.toFloat(), vt.cellH.toFloat()),
-            )
+            if (vt.cursor >= 0 && lit) drawCursor(vt, interactive, ceil(0.5.dp.toPx()) / s)
         }
+    }
+}
+
+/** Draws the cursor as Ghostty does, with lines of [thin]: in the program's shape, or as an empty box when what you type doesn't go there. */
+private fun DrawScope.drawCursor(vt: Vt, typing: Boolean, thin: Float) {
+    val color = Color(vt.cursorColor)
+    val at = Offset((vt.cursor % vt.cols * vt.cellW).toFloat(), (vt.cursor / vt.cols * vt.cellH).toFloat())
+    val size = Size((vt.cursorCells * vt.cellW).toFloat(), vt.cellH.toFloat())
+    val block = vt.block
+    when {
+        typing && vt.cursorShape == Vt.Cursor.BLOCK && block != null -> drawImage(block.asImageBitmap(), at)
+        // Between two characters.
+        typing && vt.cursorShape == Vt.Cursor.BAR -> drawRect(color, at - Offset(thin / 2, 0f), Size(thin, size.height))
+        typing && vt.cursorShape == Vt.Cursor.UNDERLINE -> drawRect(color, at + Offset(0f, vt.cursorLine.toFloat()), Size(size.width, thin))
+        else -> drawRect(color, at + Offset(thin / 2, thin / 2), Size(size.width - thin, size.height - thin), style = Stroke(thin))
     }
 }
 

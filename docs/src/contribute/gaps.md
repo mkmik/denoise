@@ -27,10 +27,9 @@ These parts are missing:
 
 | missing | what denoise does instead |
 |---|---|
-| The cursor's shape, blinking, and a color that the program chose | Always a block, in the theme's color |
 | Curly, double, dotted and dashed underlines, and colored ones | One plain line, in the color of the text |
 | Overlines | Nothing |
-| Lines and blocks that Ghostty draws itself, so that they join | Takes them from the font, so there can be small gaps |
+| Dots for graphs (Braille), and the shapes of Powerline and of old computers, that Ghostty draws itself | Takes them from the font, so they may not join, or be missing |
 | Icons from Nerd Fonts | Only shows them if your own font has them |
 | Ligatures | Draws each character by itself |
 | Waiting while a program draws (mode 2026) | Can show a half-drawn screen for a moment |

@@ -59,6 +59,11 @@ in the Mac's size and says so. A tap or a key gets it back.
 - Images that a program sends are kept by libghostty-vt, too. denoise draws them under or
   over the text, as the program wants. Some things
   [are still missing](../contribute/gaps.md#images).
+- The cursor looks and blinks as in Ghostty: a block, or the shape and color that the program
+  asks for. While you only watch, it is an empty box, as in a window that you don't type in.
+- The lines and blocks that make boxes and bars, like `─`, `╭` and `█`, don't come from the
+  font. denoise draws them the same way as Ghostty: they join, and are as thin as an underline.
+  `LinesTest` compares them with Ghostty's own test pictures.
 
 ## Details for developers
 

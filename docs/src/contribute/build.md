@@ -45,7 +45,7 @@ The tests must work on both macOS and Linux. CI only runs them on Linux, so try
 them on macOS if you have it. [AGENTS.md](https://github.com/mkmik/denoise/blob/main/AGENTS.md)
 says what to look out for.
 
-One check needs Android: whether images get on the screen of a terminal. CI doesn't run
+One check needs Android: whether images and lines get on the screen of a terminal. CI doesn't run
 it. With an emulator connected, or a phone that doesn't have denoise yet:
 
 ```sh
