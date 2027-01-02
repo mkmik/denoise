@@ -38,7 +38,7 @@ private enum class New(val title: String, val label: String) {
 @Composable
 fun SpaceScreen(
     model: Model, connection: Connection, world: World, link: Link, space: Space, wanted: String?, shown: () -> Unit, visible: Boolean, sizing: Boolean,
-    unlock: () -> Unit, details: () -> Unit, back: () -> Unit, open: (Space, Tab?) -> Unit, openTab: (String) -> Unit, openUrl: (String) -> Unit,
+    unlock: () -> Unit, details: () -> Unit, settings: () -> Unit, back: () -> Unit, open: (Space, Tab?) -> Unit, openTab: (String) -> Unit, openUrl: (String) -> Unit,
 ) {
     val tabs = world.tabs(space)
     val on = link as? Link.On
@@ -125,6 +125,7 @@ fun SpaceScreen(
                     // Only a terminal has something to lose. The others close at once, as in dense.
                     if (tab.den.isNotEmpty()) add("Close Tab…" to { closing = tab }) else add("Close Tab" to { close(tab, true) })
                 }
+                add("Settings" to settings)
             }.toTypedArray(), modifier = size)
         }
         // The TextPanel reaches below the header. It must not hide the letters that it changes.

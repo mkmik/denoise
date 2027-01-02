@@ -33,12 +33,14 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -206,10 +208,14 @@ class MainActivity : ComponentActivity() {
         LaunchedEffect(space) { space?.let { last = it } }
         // Out here, the tree keeps its place while a Space is on screen.
         val tree = rememberLazyListState()
+        // A Space keeps its tab and an unsent message while the settings are on screen, but not once the user leaves it.
+        val kept = rememberSaveableStateHolder()
+        val place = space
+        DisposableEffect(place) { onDispose { if (place != null) kept.removeState(place) } }
 
         // A place is the id of a connection, and that of a Space there.
-        val here = space?.let { place -> all.find { it.connection.id == place.substringBefore(' ') } }
-        val now = here?.world?.spaces?.get(space?.substringAfter(' '))
+        val here = place?.let { at -> all.find { it.connection.id == at.substringBefore(' ') } }
+        val now = here?.world?.spaces?.get(place?.substringAfter(' '))
         link?.let { OpenLink(it, here, now) }
         model.download?.let { DownloadDialog(it, ::openFile) { model.download = null } }
         all.firstNotNullOfOrNull { on -> on.connection.stranger?.takeIf { !it.changed }?.let { on.connection to it } }
@@ -231,11 +237,13 @@ class MainActivity : ComponentActivity() {
                     Banner(here.connection, here.link, ::unlock, details)
                 }
                 // Keeps no state from one Space to the next.
-                key(space) {
-                    SpaceScreen(model, here.connection, here.world, here.link, now, tab, { tab = null }, visible, sizing, ::unlock, details, { space = null }, { to, at ->
-                        open(here.connection, to, at)
-                        seek = true
-                    }, { openTab(here.connection, it) }) { link = it }
+                key(place) {
+                    kept.SaveableStateProvider(place!!) {
+                        SpaceScreen(model, here.connection, here.world, here.link, now, tab, { tab = null }, visible, sizing, ::unlock, details, { settings = true }, { space = null }, { to, at ->
+                            open(here.connection, to, at)
+                            seek = true
+                        }, { openTab(here.connection, it) }) { link = it }
+                    }
                 }
             }
             else -> SpacesScreen(model, all, tree, last, { seek.also { seek = false } }, ::unlock, ::alerts, { settings = true }, { news = model.takeNews() }, { editing = it.id }, ::open) { on, to ->
