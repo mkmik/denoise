@@ -34,6 +34,8 @@ Tap **⋮** at the top right.
     back to it with `den attach` on the Mac.
 
   Web tabs and panels close at once.
-- **Settings** opens the app's settings. Go back, and you are in the same tab again.
 
 All of this shows up in dense, too.
+
+The same menu has the app's **Settings**. Go back from there, and you are in the same
+tab again.
