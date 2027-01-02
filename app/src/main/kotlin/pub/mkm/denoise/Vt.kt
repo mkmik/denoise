@@ -233,6 +233,7 @@ class Vt(cols: Int, rows: Int, textSize: Float, private var face: Face, colors: 
         if (flags and INVISIBLE != 0 || (cp <= 32 && flags and STRIKE == 0) || cp == IMAGE_HERE) return
         if (color != null) paint.color = color else ink(i)
         val bold = flags and BOLD != 0
+        paint.textScaleX = face.scale
         // With more after it, it can ask for the colorful picture.
         val symbol = if (flags and MORE == 0) face.symbol(cp) else null
         paint.typeface = symbol ?: if (bold && face.bold != null) face.bold else face.regular
@@ -244,6 +245,12 @@ class Vt(cols: Int, rows: Int, textSize: Float, private var face: Face, colors: 
             cp == 0 || drawn -> if (flags and STRIKE == 0) return else " "
             flags and MORE != 0 -> grapheme(handle, x, y).let { String(it, 0, it.size) }
             else -> String(Character.toChars(cp))
+        }
+        // What comes from another font doesn't get narrower with this one.
+        if (face.look.width < 100 && cp > 0x7f) {
+            val room = if (flags and WIDE != 0) 2 * cellW else cellW
+            val wide = paint.measureText(text)
+            if (wide > room) paint.textScaleX *= room / wide
         }
         canvas.drawText(text, left.toFloat(), top + ascent, paint)
     }
@@ -414,6 +421,7 @@ class Vt(cols: Int, rows: Int, textSize: Float, private var face: Face, colors: 
 
         private fun paint(textSize: Float, face: Face) = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             typeface = face.regular
+            textScaleX = face.scale
             this.textSize = textSize
         }
 

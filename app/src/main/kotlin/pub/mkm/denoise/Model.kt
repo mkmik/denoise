@@ -190,11 +190,26 @@ class Model(private val context: Context) {
         private set
 
     /** The font of the terminals. */
-    var face by mutableStateOf((faces.bundled + listOfNotNull(ownFace)).find { it.id == prefs.getString(FACE, null) } ?: faces.default)
+    var face by mutableStateOf(tuned((faces.bundled + listOfNotNull(ownFace)).find { it.id == prefs.getString(FACE, null) } ?: faces.default))
         private set
 
+    /** Each font keeps its own look. */
+    private fun tuned(face: Face) = faces.tune(face, Look(prefs.getInt("$WEIGHT ${face.id}", 400), prefs.getInt("$WIDTH ${face.id}", 100)))
+
+    /** Makes the letters thicker or thinner, and wider or narrower, as far as the font can. */
+    fun chooseLook(look: Look) {
+        val new = faces.tune(face, look)
+        if (new === face) return
+        face = new
+        terminals.refont()
+        prefs.edit {
+            putInt("$WEIGHT ${new.id}", new.look.weight)
+            putInt("$WIDTH ${new.id}", new.look.width)
+        }
+    }
+
     fun chooseFace(face: Face) {
-        this.face = face
+        this.face = tuned(face)
         terminals.refont()
         prefs.edit { putString(FACE, face.id) }
     }
@@ -205,7 +220,12 @@ class Model(private val context: Context) {
             try {
                 val new = faces.copy(uri)
                 ownFace = new
-                prefs.edit { putString(OWN_FACE, new.label) }
+                prefs.edit {
+                    putString(OWN_FACE, new.label)
+                    // Those were for the font before.
+                    remove("$WEIGHT ${new.id}")
+                    remove("$WIDTH ${new.id}")
+                }
                 faceProblem = ""
                 chooseFace(new)
             } catch (e: CancellationException) {
@@ -362,6 +382,10 @@ class Model(private val context: Context) {
         const val ALERTS = "alerts"
         const val FONT = "font"
         const val FACE = "face"
+
+        /** With the font's id after it. */
+        const val WEIGHT = "weight"
+        const val WIDTH = "width"
         const val INTERACT_FIRST = "interact first"
         const val NUMBER_ROW = "number row"
         const val INTERACTIVE = "interactive"

@@ -45,7 +45,11 @@ fun SettingsScreen(model: Model, all: List<Seen>, edit: (Connection?) -> Unit, o
             for (key in model.sshKeys) KeyRow(key, all.filter { it.connection.saved.key == key.id }) { openKey(key) }
             TextButton({ openKey(null) }, Modifier.padding(horizontal = 4.dp)) { Text("Make a key…") }
             Header("Terminals")
-            for ((name, now) in listOf("Font" to model.face.label, "Text size" to sizeText(model.font))) Row(
+            val looks = listOf(
+                "Font" to model.face.label, "Text size" to sizeText(model.font),
+                "Weight" to if (model.face.weights == null) "Fixed" else "${model.face.look.weight}", "Width" to "${model.face.look.width}%",
+            )
+            for ((name, now) in looks) Row(
                 Modifier.fillMaxWidth().clickable(onClickLabel = "Change", onClick = chooseText).heightIn(min = 48.dp).padding(horizontal = 16.dp),
                 Arrangement.spacedBy(16.dp), Alignment.CenterVertically,
             ) {
