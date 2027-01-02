@@ -41,6 +41,7 @@ import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextGeometricTransform
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import java.util.Locale
@@ -56,7 +57,7 @@ internal fun parseSize(text: String): Float? = text.trim().replace(',', '.').toF
 internal fun sizeText(size: Float): String = "%.2f".format(Locale.ROOT, size).trimEnd('0').trimEnd('.')
 
 /**
- * Chooses the size of the letters in terminals, and their font. It floats over the top of the screen, so that
+ * Chooses the size of the letters in terminals, their font, and how thick and wide they are. It floats over the top of the screen, so that
  * the terminal under it shows each change. With [sample] it brings its own text, for when no
  * terminal is on screen. [pick] lets the user pick a font file.
  */
@@ -110,6 +111,9 @@ fun TextPanel(model: Model, sample: Boolean, modifier: Modifier, pick: () -> Uni
                     done()
                 }) { Text("Done") }
             }
+            val look = model.face.look
+            LookRow("Weight", look.weight, model.face.weights, 25, "") { model.chooseLook(look.copy(weight = it)) }
+            LookRow("Width", look.width, model.face.widths, 5, "%") { model.chooseLook(look.copy(width = it)) }
             Row(Modifier.horizontalScroll(rememberScrollState()).padding(end = 12.dp), Arrangement.spacedBy(8.dp), Alignment.CenterVertically) {
                 for (face in listOf(model.faces.default) + model.faces.bundled + listOfNotNull(model.ownFace)) FilterChip(
                     face.id == model.face.id, { model.chooseFace(face) }, { Text(face.label, fontFamily = remember(face) { FontFamily(face.regular) }, maxLines = 1) },
@@ -122,9 +126,24 @@ fun TextPanel(model: Model, sample: Boolean, modifier: Modifier, pick: () -> Uni
             // Without ligatures, as in the terminal, which draws each cell by itself.
             if (sample) Text(
                 SAMPLE, Modifier.padding(end = 12.dp, bottom = 12.dp), fontFamily = remember(model.face) { FontFamily(model.face.regular) }, fontSize = size.sp, lineHeight = (size * 1.2f).sp,
-                style = LocalTextStyle.current.copy(fontFeatureSettings = "'liga' 0, 'calt' 0"),
+                style = LocalTextStyle.current.copy(fontFeatureSettings = "'liga' 0, 'calt' 0", textGeometricTransform = TextGeometricTransform(scaleX = model.face.scale)),
             )
         }
+    }
+}
+
+/** A slider for one number of the font's look. It stays, turned off, when the font has no [range], so that nothing moves. */
+@Composable
+private fun LookRow(name: String, value: Int, range: IntRange?, step: Int, unit: String, choose: (Int) -> Unit) {
+    val color = MaterialTheme.colorScheme.run { if (range == null) onSurfaceVariant else onSurface }
+    Row(Modifier.padding(end = 12.dp), Arrangement.spacedBy(8.dp), Alignment.CenterVertically) {
+        Text(name, Modifier.width(56.dp).clearAndSetSemantics { }, color, maxLines = 1, style = MaterialTheme.typography.bodyMedium)
+        Slider(
+            value.toFloat(), { choose((it / step).roundToInt() * step) },
+            Modifier.weight(1f).semantics { contentDescription = name }, enabled = range != null,
+            valueRange = (range ?: 0..2 * value).let { it.first.toFloat()..it.last.toFloat() },
+        )
+        Text(if (range == null) "Fixed" else "$value$unit", Modifier.width(48.dp), color, textAlign = TextAlign.End, maxLines = 1, style = MaterialTheme.typography.bodyMedium)
     }
 }
 
