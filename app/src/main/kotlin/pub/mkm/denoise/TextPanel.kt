@@ -18,6 +18,7 @@ import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.AssistChip
 import androidx.compose.material3.FilterChip
+import androidx.compose.material3.LocalTextStyle
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Slider
 import androidx.compose.material3.Surface
@@ -110,7 +111,7 @@ fun TextPanel(model: Model, sample: Boolean, modifier: Modifier, pick: () -> Uni
                 }) { Text("Done") }
             }
             Row(Modifier.horizontalScroll(rememberScrollState()).padding(end = 12.dp), Arrangement.spacedBy(8.dp), Alignment.CenterVertically) {
-                for (face in listOfNotNull(model.faces.default, model.faces.inconsolata, model.ownFace)) FilterChip(
+                for (face in listOf(model.faces.default) + model.faces.bundled + listOfNotNull(model.ownFace)) FilterChip(
                     face.id == model.face.id, { model.chooseFace(face) }, { Text(face.label, fontFamily = remember(face) { FontFamily(face.regular) }, maxLines = 1) },
                 )
                 AssistChip(pick, { Text(if (model.ownFace == null) "Font file…" else "Another file…") })
@@ -118,7 +119,11 @@ fun TextPanel(model: Model, sample: Boolean, modifier: Modifier, pick: () -> Uni
             if (model.faceProblem.isNotEmpty()) Text(
                 model.faceProblem, Modifier.padding(end = 12.dp, bottom = 12.dp), color = colors.error, style = MaterialTheme.typography.bodySmall,
             )
-            if (sample) Text(SAMPLE, Modifier.padding(end = 12.dp, bottom = 12.dp), fontFamily = remember(model.face) { FontFamily(model.face.regular) }, fontSize = size.sp, lineHeight = (size * 1.2f).sp)
+            // Without ligatures, as in the terminal, which draws each cell by itself.
+            if (sample) Text(
+                SAMPLE, Modifier.padding(end = 12.dp, bottom = 12.dp), fontFamily = remember(model.face) { FontFamily(model.face.regular) }, fontSize = size.sp, lineHeight = (size * 1.2f).sp,
+                style = LocalTextStyle.current.copy(fontFeatureSettings = "'liga' 0, 'calt' 0"),
+            )
         }
     }
 }

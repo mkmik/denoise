@@ -29,21 +29,25 @@ class Face(val id: String, val label: String, val regular: Typeface, val bold: T
 
 /**
  * The fonts to choose from. Android has no fonts that a user installs for all apps, so denoise
- * brings one, and can keep a copy of one from a file.
+ * brings some, and can keep a copy of one from a file.
  */
 class Faces(private val context: Context) {
     private val symbols by lazy { runCatching { context.resources.getFont(R.font.symbols) }.onFailure { Log.e(TAG, "font", it) }.getOrNull() }
 
     val default = Face("", "Default", Typeface.MONOSPACE, symbols = symbols)
 
-    /** One file with all weights. Null if this Android can't read it. */
-    val inconsolata by lazy { runCatching(::bundled).onFailure { Log.e(TAG, "font", it) }.getOrNull() }
+    val inconsolata by lazy { bundled("inconsolata", "Inconsolata", R.font.inconsolata) }
+    val mapleMono by lazy { bundled("maple-mono", "Maple Mono", R.font.maple_mono) }
 
-    private fun bundled(): Face {
-        fun weight(w: Int) = Font.Builder(context.resources, R.font.inconsolata).setFontVariationSettings("'wght' $w").setWeight(w).build()
+    /** The ones that come with denoise. */
+    val bundled get() = listOfNotNull(inconsolata, mapleMono)
+
+    /** The font in [resource], one file with all weights. Null if this Android can't read it. */
+    private fun bundled(id: String, label: String, resource: Int): Face? = runCatching {
+        fun weight(w: Int) = Font.Builder(context.resources, resource).setFontVariationSettings("'wght' $w").setWeight(w).build()
         val all = typeface(weight(400), weight(700))
-        return Face("inconsolata", "Inconsolata", all, Typeface.create(all, Typeface.BOLD), symbols)
-    }
+        Face(id, label, all, Typeface.create(all, Typeface.BOLD), symbols)
+    }.onFailure { Log.e(TAG, "font", it) }.getOrNull()
 
     private val file = File(context.filesDir, "font")
 

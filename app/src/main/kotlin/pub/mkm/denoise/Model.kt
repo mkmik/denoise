@@ -190,7 +190,7 @@ class Model(private val context: Context) {
         private set
 
     /** The font of the terminals. */
-    var face by mutableStateOf(listOfNotNull(faces.inconsolata, ownFace).find { it.id == prefs.getString(FACE, null) } ?: faces.default)
+    var face by mutableStateOf((faces.bundled + listOfNotNull(ownFace)).find { it.id == prefs.getString(FACE, null) } ?: faces.default)
         private set
 
     fun chooseFace(face: Face) {
