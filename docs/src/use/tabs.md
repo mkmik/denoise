@@ -36,3 +36,6 @@ Tap **⋮** at the top right.
   Web tabs and panels close at once.
 
 All of this shows up in dense, too.
+
+The same menu has the app's **Settings**. Go back from there, and you are in the same
+tab again.
