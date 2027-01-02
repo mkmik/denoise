@@ -7,6 +7,7 @@ denoise is under the [MIT license](https://github.com/mkmik/denoise/blob/main/LI
 | what | license |
 |---|---|
 | The font Inconsolata | [SIL Open Font License](https://github.com/mkmik/denoise/blob/main/app/src/main/assets/inconsolata-license.txt) |
+| The font Maple Mono | [SIL Open Font License](https://github.com/mkmik/denoise/blob/main/app/src/main/assets/maple-mono-license.txt) |
 | The font `symbols`: some characters of Noto Sans Symbols 2, made to fit a terminal's cell | [SIL Open Font License](https://github.com/mkmik/denoise/blob/main/app/src/main/assets/symbols-license.txt) |
 | [sherpa-onnx](https://github.com/k2-fsa/sherpa-onnx), for dictation and reading aloud | Apache 2.0 |
 
